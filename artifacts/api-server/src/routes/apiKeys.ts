@@ -115,4 +115,19 @@ router.post("/api-keys/verify", requireAuth, async (req, res): Promise<void> => 
   });
 });
 
+router.get("/server-ip", requireAuth, async (_req, res): Promise<void> => {
+  const results: { ipv4?: string; ipv6?: string } = {};
+
+  await Promise.allSettled([
+    fetch("https://api4.ipify.org?format=json")
+      .then(r => r.json())
+      .then((d: { ip?: string }) => { if (d.ip) results.ipv4 = d.ip; }),
+    fetch("https://api6.ipify.org?format=json")
+      .then(r => r.json())
+      .then((d: { ip?: string }) => { if (d.ip) results.ipv6 = d.ip; }),
+  ]);
+
+  res.json(results);
+});
+
 export default router;
