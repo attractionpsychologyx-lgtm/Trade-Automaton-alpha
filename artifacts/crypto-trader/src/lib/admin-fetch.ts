@@ -119,6 +119,9 @@ export interface Strategy {
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
+  subscriberCount: number;
+  totalTrades: number;
+  successRate: number | null;
 }
 
 export interface StrategyInput {

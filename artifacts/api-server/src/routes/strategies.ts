@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
-import { eq, and } from "drizzle-orm";
+import { eq, and, count, sql, isNotNull } from "drizzle-orm";
 import { randomBytes } from "crypto";
-import { db, strategiesTable, userStrategiesTable, strategySettingsTable, usersTable } from "@workspace/db";
+import { db, strategiesTable, userStrategiesTable, strategySettingsTable, usersTable, tradeLogsTable } from "@workspace/db";
 import { requireAuth } from "../middlewares/auth";
 import { requireAdmin } from "../middlewares/auth";
 
@@ -26,11 +26,67 @@ function withWebhookUrl(strategy: StrategyRow) {
   };
 }
 
+async function withStats(strategy: StrategyRow) {
+  const [subscriberRow, tradeRow] = await Promise.all([
+    db
+      .select({ total: count() })
+      .from(userStrategiesTable)
+      .where(eq(userStrategiesTable.strategyId, strategy.id)),
+    db
+      .select({
+        total: count(),
+        successful: sql<number>`count(*) filter (where ${tradeLogsTable.status} = 'success')`.mapWith(Number),
+      })
+      .from(tradeLogsTable)
+      .where(eq(tradeLogsTable.strategyId, strategy.id)),
+  ]);
+  const totalTrades = tradeRow[0]?.total ?? 0;
+  const successfulTrades = tradeRow[0]?.successful ?? 0;
+  return {
+    ...withWebhookUrl(strategy),
+    subscriberCount: subscriberRow[0]?.total ?? 0,
+    totalTrades,
+    successRate: totalTrades > 0 ? Math.round((successfulTrades / totalTrades) * 100) : null,
+  };
+}
+
 // ── Admin: Strategy CRUD ──────────────────────────────────────────────────────
 
 router.get("/admin/strategies", requireAdmin, async (_req, res): Promise<void> => {
   const strategies = await db.select().from(strategiesTable).orderBy(strategiesTable.createdAt);
-  res.json(strategies.map(withWebhookUrl));
+
+  const [subscriberRows, tradeRows] = await Promise.all([
+    db
+      .select({ strategyId: userStrategiesTable.strategyId, total: count() })
+      .from(userStrategiesTable)
+      .groupBy(userStrategiesTable.strategyId),
+    db
+      .select({
+        strategyId: tradeLogsTable.strategyId,
+        total: count(),
+        successful: sql<number>`count(*) filter (where ${tradeLogsTable.status} = 'success')`.mapWith(Number),
+      })
+      .from(tradeLogsTable)
+      .where(isNotNull(tradeLogsTable.strategyId))
+      .groupBy(tradeLogsTable.strategyId),
+  ]);
+
+  const subscriberMap = new Map(subscriberRows.map(r => [r.strategyId, r.total]));
+  const tradeMap = new Map(tradeRows.map(r => [r.strategyId, { total: r.total, successful: r.successful }]));
+
+  const result = strategies.map(s => {
+    const tradeStats = tradeMap.get(s.id);
+    const totalTrades = tradeStats?.total ?? 0;
+    const successfulTrades = tradeStats?.successful ?? 0;
+    return {
+      ...withWebhookUrl(s),
+      subscriberCount: subscriberMap.get(s.id) ?? 0,
+      totalTrades,
+      successRate: totalTrades > 0 ? Math.round((successfulTrades / totalTrades) * 100) : null,
+    };
+  });
+
+  res.json(result);
 });
 
 router.post("/admin/strategies", requireAdmin, async (req, res): Promise<void> => {
@@ -70,7 +126,7 @@ router.post("/admin/strategies", requireAdmin, async (req, res): Promise<void> =
     })
     .returning();
 
-  res.status(201).json(withWebhookUrl(strategy));
+  res.status(201).json(await withStats(strategy));
 });
 
 router.patch("/admin/strategies/:id", requireAdmin, async (req, res): Promise<void> => {
@@ -120,7 +176,7 @@ router.patch("/admin/strategies/:id", requireAdmin, async (req, res): Promise<vo
     return;
   }
 
-  res.json(withWebhookUrl(strategy));
+  res.json(await withStats(strategy));
 });
 
 router.post("/admin/strategies/:id/regenerate-secret", requireAdmin, async (req, res): Promise<void> => {
@@ -143,7 +199,7 @@ router.post("/admin/strategies/:id/regenerate-secret", requireAdmin, async (req,
     return;
   }
 
-  res.json(withWebhookUrl(strategy));
+  res.json(await withStats(strategy));
 });
 
 router.delete("/admin/strategies/:id", requireAdmin, async (req, res): Promise<void> => {

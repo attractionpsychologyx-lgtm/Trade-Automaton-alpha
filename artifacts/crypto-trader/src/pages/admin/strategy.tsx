@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { adminApi, type Strategy, type StrategyInput } from "@/lib/admin-fetch";
-import { Plus, Pencil, Trash2, X, Copy, Check, ToggleLeft, ToggleRight, RefreshCw, Webhook } from "lucide-react";
+import { Plus, Pencil, Trash2, X, Copy, Check, ToggleLeft, ToggleRight, RefreshCw, Webhook, Users, BarChart2, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const emptyForm: StrategyInput = {
@@ -372,7 +372,32 @@ export default function AdminStrategiesPage() {
                     </div>
                   </div>
 
-                  <div className="space-y-2 border-t border-border pt-3">
+                  <div className="flex items-center gap-4 border-t border-border pt-3 mb-3">
+                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <Users className="w-3.5 h-3.5 shrink-0" />
+                      <span className="font-medium text-foreground">{strategy.subscriberCount ?? 0}</span>
+                      <span>subscriber{(strategy.subscriberCount ?? 0) !== 1 ? "s" : ""}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <BarChart2 className="w-3.5 h-3.5 shrink-0" />
+                      <span className="font-medium text-foreground">{strategy.totalTrades ?? 0}</span>
+                      <span>trade{(strategy.totalTrades ?? 0) !== 1 ? "s" : ""}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+                      {(strategy.successRate ?? null) !== null ? (
+                        <span className={cn(
+                          "font-medium",
+                          strategy.successRate! >= 70 ? "text-green-400" : strategy.successRate! >= 40 ? "text-yellow-400" : "text-red-400"
+                        )}>{strategy.successRate}%</span>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                      <span>success rate</span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
                     <div>
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Webhook URL</span>
