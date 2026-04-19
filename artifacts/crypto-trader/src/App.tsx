@@ -1,4 +1,4 @@
-import { Switch, Route, Router as WouterRouter, Redirect } from "wouter";
+import { Switch, Route, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as SonnerToaster } from "sonner";
@@ -24,6 +24,12 @@ import AdminPaymentsPage from "@/pages/admin/payments";
 import AdminEmailPage from "@/pages/admin/email";
 import AdminBillingPage from "@/pages/admin/billing";
 import BillingPage from "@/pages/billing";
+import HomePage from "@/pages/home";
+import ContactPage from "@/pages/contact";
+import TermsPage from "@/pages/terms";
+import PrivacyPage from "@/pages/privacy";
+import HowToConnectPage from "@/pages/how-to-connect";
+import BlogPage from "@/pages/blog";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -40,7 +46,12 @@ const queryClient = new QueryClient({
 function Router() {
   return (
     <Switch>
-      <Route path="/" component={() => <Redirect to="/dashboard" />} />
+      <Route path="/" component={HomePage} />
+      <Route path="/contact" component={ContactPage} />
+      <Route path="/terms" component={TermsPage} />
+      <Route path="/privacy" component={PrivacyPage} />
+      <Route path="/how-to-connect" component={HowToConnectPage} />
+      <Route path="/blog" component={BlogPage} />
       <Route path="/login" component={LoginPage} />
       <Route path="/register" component={RegisterPage} />
       <Route path="/verify-email" component={VerifyEmailPage} />
