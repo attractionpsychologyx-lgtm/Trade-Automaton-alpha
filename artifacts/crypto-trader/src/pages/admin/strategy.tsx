@@ -400,6 +400,30 @@ export default function AdminStrategiesPage() {
                         <CopyButton text={strategy.webhookSecret} />
                       </div>
                     </div>
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">TradingView Alert Message</span>
+                        <CopyButton text={JSON.stringify({
+                          secret: strategy.webhookSecret,
+                          action: "buy",
+                          symbol: strategy.tradingPair || "BTCUSDT",
+                          price: "{{close}}",
+                          quantity: parseFloat(strategy.defaultQuantity) || 1,
+                        }, null, 2)} />
+                      </div>
+                      <div className="bg-background border border-input rounded px-2.5 py-2">
+                        <pre className="text-[11px] font-mono text-foreground leading-relaxed whitespace-pre">{`{
+  "secret": "${strategy.webhookSecret}",
+  "action": "buy",
+  "symbol": "${strategy.tradingPair || "BTCUSDT"}",
+  "price": {{close}},
+  "quantity": ${parseFloat(strategy.defaultQuantity) || 1}
+}`}</pre>
+                        <p className="text-[10px] text-muted-foreground mt-1.5 border-t border-border pt-1.5">
+                          Paste this into the <strong className="text-foreground">Message</strong> field when creating a TradingView alert. Change <code className="bg-muted px-0.5 rounded">action</code> to <code className="bg-muted px-0.5 rounded">"sell"</code> for sell signals.
+                        </p>
+                      </div>
+                    </div>
                   </div>
 
                   <div className="mt-2 flex items-center gap-4 text-[11px] text-muted-foreground">
