@@ -14,6 +14,7 @@ import {
   TrendingUp,
   Circle,
   Shield,
+  Receipt,
 } from "lucide-react";
 import { NotificationBell } from "./notification-bell";
 
@@ -22,6 +23,7 @@ const navItems = [
   { path: "/trading", label: "Trading", icon: TrendingUp },
   { path: "/api-keys", label: "API Keys", icon: Key },
   { path: "/subscription", label: "Subscription", icon: CreditCard },
+  { path: "/billing", label: "Billing", icon: Receipt },
   { path: "/logs/trades", label: "Trade Logs", icon: BarChart2 },
   { path: "/logs/webhooks", label: "Webhook Logs", icon: Webhook },
 ];

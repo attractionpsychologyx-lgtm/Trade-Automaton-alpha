@@ -1,4 +1,4 @@
-import { pgTable, text, serial, timestamp, boolean, integer, numeric } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, boolean, integer, numeric, jsonb } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -55,6 +55,29 @@ export const emailSettingsTable = pgTable("email_settings", {
 });
 
 export type EmailSettings = typeof emailSettingsTable.$inferSelect;
+
+export const paymentsTable = pgTable("payments", {
+  id: serial("id").primaryKey(),
+  invoiceNumber: text("invoice_number").notNull().unique(),
+  userId: integer("user_id").notNull().references(() => usersTable.id),
+  planId: integer("plan_id"),
+  planName: text("plan_name").notNull(),
+  amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+  currency: text("currency").notNull().default("INR"),
+  paymentType: text("payment_type").notNull().default("offline"),
+  gateway: text("gateway"),
+  status: text("status").notNull().default("pending"),
+  transactionId: text("transaction_id"),
+  proofNotes: text("proof_notes"),
+  adminNote: text("admin_note"),
+  subscriptionDays: integer("subscription_days").notNull().default(30),
+  meta: jsonb("meta"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+});
+
+export type Payment = typeof paymentsTable.$inferSelect;
+export type InsertPayment = typeof paymentsTable.$inferInsert;
 
 export const insertUserSchema = createInsertSchema(usersTable).omit({
   id: true,
