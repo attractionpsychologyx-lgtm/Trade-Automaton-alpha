@@ -49,4 +49,3 @@ channel = "stable-25_05"
 [userenv]
 
 [userenv.production]
-SERVER_IPV4 = "34.34.254.244"
