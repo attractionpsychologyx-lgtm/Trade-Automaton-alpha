@@ -51,7 +51,7 @@ router.post("/auth/register", async (req, res): Promise<void> => {
     })
     .returning();
 
-  await sendVerificationEmail(user.email, user.name, verificationToken);
+  const emailResult = await sendVerificationEmail(user.email, user.name, verificationToken);
 
   req.session.userId = user.id;
 
@@ -70,7 +70,11 @@ router.post("/auth/register", async (req, res): Promise<void> => {
       selectedAlgorithm: user.selectedAlgorithm,
       createdAt: user.createdAt,
     },
-    message: "Account created successfully. Please check your email to verify your account.",
+    emailSent: emailResult.sent,
+    emailConfigError: emailResult.configError ?? false,
+    message: emailResult.sent
+      ? "Account created successfully. Please check your email to verify your account."
+      : "Account created successfully. Email verification is temporarily unavailable — an admin can verify your email from the admin panel.",
   });
 });
 
@@ -143,10 +147,17 @@ router.post("/auth/resend-verification", async (req, res): Promise<void> => {
     .set({ emailVerificationToken: verificationToken, emailVerificationExpiry: verificationExpiry })
     .where(eq(usersTable.id, user.id));
 
-  const sent = await sendVerificationEmail(user.email, user.name, verificationToken);
+  const result = await sendVerificationEmail(user.email, user.name, verificationToken);
 
-  if (!sent) {
-    res.status(500).json({ error: "Email failed", message: "Failed to send verification email. Please try again." });
+  if (!result.sent) {
+    if (result.configError) {
+      res.status(503).json({
+        error: "email_config_error",
+        message: "Email service is not configured yet. Your account is ready — ask the admin to verify your email manually from the admin panel.",
+      });
+    } else {
+      res.status(500).json({ error: "email_failed", message: "Failed to send verification email. Please try again later." });
+    }
     return;
   }
 

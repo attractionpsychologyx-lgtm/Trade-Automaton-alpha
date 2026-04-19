@@ -224,23 +224,28 @@ function EmailVerificationBanner() {
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
+  const [configError, setConfigError] = useState(false);
 
   if (!user || user.isEmailVerified) return null;
 
   const handleResend = async () => {
     setSending(true);
     setError("");
+    setConfigError(false);
     try {
       const res = await fetch("/api/auth/resend-verification", {
         method: "POST",
         credentials: "include",
       });
-      const data = await res.json() as { message?: string };
+      const data = await res.json() as { message?: string; error?: string };
       if (res.ok) {
         setSent(true);
         queryClient.invalidateQueries();
+      } else if (res.status === 503 || data.error === "email_config_error") {
+        setConfigError(true);
+        setError(data.message ?? "Email service is temporarily unavailable.");
       } else {
-        setError(data.message ?? "Failed to send email");
+        setError(data.message ?? "Failed to send email. Please try again.");
       }
     } catch {
       setError("Network error. Please try again.");
@@ -250,17 +255,22 @@ function EmailVerificationBanner() {
   };
 
   return (
-    <div className="mb-5 flex items-start gap-3 px-4 py-3 bg-amber-500/10 border border-amber-500/30 rounded-lg">
-      <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+    <div className={`mb-5 flex items-start gap-3 px-4 py-3 rounded-lg border ${configError ? "bg-red-500/10 border-red-500/30" : "bg-amber-500/10 border-amber-500/30"}`}>
+      <AlertCircle className={`w-4 h-4 shrink-0 mt-0.5 ${configError ? "text-red-400" : "text-amber-400"}`} />
       <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium text-amber-400">Verify your email address</p>
-        <p className="text-xs text-muted-foreground mt-0.5">
-          A verification link was sent to <strong className="text-foreground">{user.email}</strong>. Check your inbox and click the link to verify your account.
+        <p className={`text-sm font-medium ${configError ? "text-red-400" : "text-amber-400"}`}>
+          {configError ? "Email service not configured" : "Verify your email address"}
         </p>
-        {error && <p className="text-xs text-destructive mt-1">{error}</p>}
+        <p className="text-xs text-muted-foreground mt-0.5">
+          {configError
+            ? "The admin needs to verify the sending domain on Resend. You can still use all features — ask the admin to verify your email manually from the admin panel."
+            : <>Your account email is <strong className="text-foreground">{user.email}</strong>. Check your inbox for a verification link or click Resend.</>
+          }
+        </p>
+        {error && !configError && <p className="text-xs text-destructive mt-1">{error}</p>}
         {sent && <p className="text-xs text-green-400 mt-1">Verification email sent! Check your inbox.</p>}
       </div>
-      {!sent && (
+      {!sent && !configError && (
         <button
           onClick={handleResend}
           disabled={sending}
