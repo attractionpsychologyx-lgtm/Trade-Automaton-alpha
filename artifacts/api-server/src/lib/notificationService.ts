@@ -1,4 +1,5 @@
 import type { Response } from "express";
+import { db, notificationsTable } from "@workspace/db";
 
 export interface TradeNotification {
   type: "trade_executed";
@@ -8,6 +9,7 @@ export interface TradeNotification {
   status: "success" | "failed";
   quantity: string;
   timestamp: string;
+  strategyId?: number | null;
 }
 
 const connections = new Map<number, Set<Response>>();
@@ -29,7 +31,17 @@ export function removeConnection(userId: number, res: Response): void {
   }
 }
 
-export function pushNotification(userId: number, notification: TradeNotification): void {
+export async function pushNotification(userId: number, notification: TradeNotification): Promise<void> {
+  await db.insert(notificationsTable).values({
+    userId,
+    strategyId: notification.strategyId ?? null,
+    strategyName: notification.strategyName,
+    symbol: notification.symbol,
+    action: notification.action,
+    status: notification.status,
+    quantity: notification.quantity,
+  });
+
   const userConns = connections.get(userId);
   if (!userConns || userConns.size === 0) return;
 

@@ -43,6 +43,7 @@ export function useTradeNotifications(isAuthenticated: boolean) {
 
           queryClient.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() });
           queryClient.invalidateQueries({ queryKey: getGetRecentActivityQueryKey() });
+          queryClient.invalidateQueries({ queryKey: ["notifications"] });
         }
       } catch {
       }

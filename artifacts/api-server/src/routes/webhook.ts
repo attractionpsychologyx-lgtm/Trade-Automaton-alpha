@@ -65,7 +65,7 @@ async function executeTradesForUsers(
 
       const tradeStatus = result.success ? "success" : "failed";
 
-      pushNotification(user.id, {
+      await pushNotification(user.id, {
         type: "trade_executed",
         strategyName,
         symbol,
@@ -73,6 +73,7 @@ async function executeTradesForUsers(
         status: tradeStatus,
         quantity: tradeQuantity.toString(),
         timestamp: new Date().toISOString(),
+        strategyId,
       });
 
       if (result.success) {
@@ -99,7 +100,7 @@ async function executeTradesForUsers(
         exchange: "delta_exchange",
       });
 
-      pushNotification(user.id, {
+      await pushNotification(user.id, {
         type: "trade_executed",
         strategyName,
         symbol,
@@ -107,6 +108,7 @@ async function executeTradesForUsers(
         status: "failed",
         quantity: (quantity || 1).toString(),
         timestamp: new Date().toISOString(),
+        strategyId,
       });
     }
   });

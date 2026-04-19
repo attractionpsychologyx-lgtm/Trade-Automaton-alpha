@@ -15,6 +15,7 @@ import {
   Circle,
   Shield,
 } from "lucide-react";
+import { NotificationBell } from "./notification-bell";
 
 const navItems = [
   { path: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -44,24 +45,27 @@ export function Sidebar() {
   return (
     <aside className="w-60 h-screen bg-card border-r border-border flex flex-col shrink-0">
       <div className="px-5 py-5 border-b border-border">
-        <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 bg-primary rounded flex items-center justify-center">
-            <Activity className="w-4 h-4 text-primary-foreground" />
-          </div>
-          <div>
-            <span className="text-sm font-bold text-foreground tracking-tight font-mono">CRYPTOTRADER</span>
-            <div className="flex items-center gap-1 mt-0.5">
-              <Circle
-                className={cn(
-                  "w-1.5 h-1.5 fill-current",
-                  tradingStatus?.enabled ? "text-green-400" : "text-muted-foreground"
-                )}
-              />
-              <span className="text-[10px] text-muted-foreground uppercase tracking-wider">
-                {tradingStatus?.enabled ? "Live" : "Inactive"}
-              </span>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="w-7 h-7 bg-primary rounded flex items-center justify-center">
+              <Activity className="w-4 h-4 text-primary-foreground" />
+            </div>
+            <div>
+              <span className="text-sm font-bold text-foreground tracking-tight font-mono">CRYPTOTRADER</span>
+              <div className="flex items-center gap-1 mt-0.5">
+                <Circle
+                  className={cn(
+                    "w-1.5 h-1.5 fill-current",
+                    tradingStatus?.enabled ? "text-green-400" : "text-muted-foreground"
+                  )}
+                />
+                <span className="text-[10px] text-muted-foreground uppercase tracking-wider">
+                  {tradingStatus?.enabled ? "Live" : "Inactive"}
+                </span>
+              </div>
             </div>
           </div>
+          <NotificationBell />
         </div>
       </div>
 
