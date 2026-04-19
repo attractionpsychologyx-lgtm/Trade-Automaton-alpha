@@ -80,7 +80,11 @@ function BalanceCard() {
       if (!res.ok) throw new Error("Failed to fetch balance");
       return res.json() as Promise<BalanceData>;
     },
-    staleTime: 30_000,
+    staleTime: 5 * 60_000,
+    gcTime: 10 * 60_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchInterval: 5 * 60_000,
     retry: false,
   });
 
@@ -133,7 +137,9 @@ function RecentTradesTable() {
       if (!res.ok) throw new Error("Failed");
       return res.json() as Promise<TradeEntry[]>;
     },
-    staleTime: 15_000,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 
   return (
