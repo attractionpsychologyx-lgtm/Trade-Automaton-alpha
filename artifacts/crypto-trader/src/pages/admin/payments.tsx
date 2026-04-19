@@ -174,14 +174,26 @@ function FieldRenderer({ spec, value, onChange, gatewayName }: {
   );
 }
 
+function parseMode(extraConfig: string | null | undefined): "sandbox" | "live" {
+  try {
+    const parsed = extraConfig ? JSON.parse(extraConfig) : {};
+    return parsed.mode === "live" ? "live" : "sandbox";
+  } catch {
+    return "sandbox";
+  }
+}
+
 function GatewayCard({ gw, onUpdate }: GatewayCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [enabled, setEnabled] = useState(gw.enabled);
   const [apiKey, setApiKey] = useState(gw.apiKey ?? "");
   const [apiSecret, setApiSecret] = useState(gw.apiSecret ?? "");
   const [webhookSecret, setWebhookSecret] = useState(gw.webhookSecret ?? "");
+  const [mode, setMode] = useState<"sandbox" | "live">(parseMode((gw as { extraConfig?: string | null }).extraConfig));
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+
+  const supportsMode = gw.name === "paypal" || gw.name === "razorpay" || gw.name === "stripe";
 
   const labels: GatewayFields = FIELD_LABELS[gw.name] ?? {
     apiKey: { label: "API Key" },
@@ -210,6 +222,7 @@ function GatewayCard({ gw, onUpdate }: GatewayCardProps) {
         apiKey: apiKey || undefined,
         apiSecret: apiSecret || undefined,
         webhookSecret: webhookSecret || undefined,
+        extraConfig: supportsMode ? JSON.stringify({ mode }) : undefined,
       });
       onUpdate(updated);
       setSaved(true);
@@ -283,6 +296,43 @@ function GatewayCard({ gw, onUpdate }: GatewayCardProps) {
           </div>
         ) : (
           <form onSubmit={handleSave} className="px-4 pb-4 border-t border-border/50 pt-3 space-y-3">
+            {supportsMode && (
+              <div>
+                <label className="block text-xs text-muted-foreground mb-1">Mode</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMode("sandbox")}
+                    className={cn(
+                      "px-3 py-1.5 text-xs rounded border transition-colors",
+                      mode === "sandbox"
+                        ? "border-amber-400/60 bg-amber-400/10 text-amber-300"
+                        : "border-input bg-background text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    Sandbox / Test
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMode("live")}
+                    className={cn(
+                      "px-3 py-1.5 text-xs rounded border transition-colors",
+                      mode === "live"
+                        ? "border-green-400/60 bg-green-400/10 text-green-300"
+                        : "border-input bg-background text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    Live / Production
+                  </button>
+                </div>
+                <p className="text-[10px] text-muted-foreground/70 mt-1">
+                  {mode === "sandbox"
+                    ? "Using TEST credentials — no real money is charged."
+                    : "Using LIVE credentials — real customer payments will be processed."}
+                  {" "}Make sure the Client ID & Secret below are from the matching mode in your {gw.displayName} developer dashboard.
+                </p>
+              </div>
+            )}
             {isFieldVisible(labels.apiKey) && (
               <FieldRenderer spec={labels.apiKey} value={apiKey} onChange={setApiKey} gatewayName={gw.name} />
             )}
