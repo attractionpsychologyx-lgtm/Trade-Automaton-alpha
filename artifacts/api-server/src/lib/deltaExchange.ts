@@ -1,7 +1,8 @@
 import { createHmac } from "crypto";
 import { logger } from "./logger";
 
-const DELTA_BASE_URL = "https://api.delta.exchange";
+const DELTA_GLOBAL_URL = "https://api.delta.exchange";
+const DELTA_INDIA_URL = "https://api.india.delta.exchange";
 
 interface DeltaOrderResult {
   success: boolean;
@@ -21,43 +22,64 @@ function generateSignature(secret: string, method: string, timestamp: number, pa
   return createHmac("sha256", secret).update(message).digest("hex");
 }
 
+async function tryVerify(baseUrl: string, apiKey: string, apiSecret: string): Promise<DeltaBalanceResult & { tried: string }> {
+  const timestamp = Math.floor(Date.now() / 1000);
+  const path = "/v2/wallet/balances";
+  const signature = generateSignature(apiSecret, "GET", timestamp, path, "");
+
+  const response = await fetch(baseUrl + path, {
+    method: "GET",
+    headers: {
+      "api-key": apiKey,
+      "timestamp": timestamp.toString(),
+      "signature": signature,
+      "Content-Type": "application/json",
+    },
+  });
+
+  const data = await response.json() as Record<string, unknown>;
+  logger.info({ baseUrl, status: response.status, data }, "Delta Exchange verify response");
+
+  if (response.ok && data.result) {
+    const balances = data.result as Array<{ currency: string; available_balance: string }>;
+    const usdtBalance = balances.find(b => b.currency === "USDT");
+    return {
+      tried: baseUrl,
+      success: true,
+      balance: usdtBalance ? `${parseFloat(usdtBalance.available_balance).toFixed(2)} USDT` : "Connected",
+      message: "API keys are valid and connected to Delta Exchange",
+    };
+  }
+
+  const errorMsg = (data.error as Record<string, unknown>)?.code as string
+    || data.message as string
+    || JSON.stringify(data);
+
+  return {
+    tried: baseUrl,
+    success: false,
+    message: errorMsg || "Invalid API keys or connection failed",
+  };
+}
+
 export async function verifyDeltaApiKey(apiKey: string, apiSecret: string): Promise<DeltaBalanceResult> {
   try {
-    const timestamp = Math.floor(Date.now() / 1000);
-    const path = "/v2/wallet/balances";
-    const signature = generateSignature(apiSecret, "GET", timestamp, path, "");
+    const indiaResult = await tryVerify(DELTA_INDIA_URL, apiKey, apiSecret);
+    if (indiaResult.success) return indiaResult;
 
-    const response = await fetch(DELTA_BASE_URL + path, {
-      method: "GET",
-      headers: {
-        "api-key": apiKey,
-        "timestamp": timestamp.toString(),
-        "signature": signature,
-        "Content-Type": "application/json",
-      },
-    });
+    const globalResult = await tryVerify(DELTA_GLOBAL_URL, apiKey, apiSecret);
+    if (globalResult.success) return globalResult;
 
-    const data = await response.json() as Record<string, unknown>;
+    const errorMsg = indiaResult.message !== globalResult.message
+      ? `India: ${indiaResult.message} | Global: ${globalResult.message}`
+      : indiaResult.message;
 
-    if (response.ok && data.result) {
-      const balances = data.result as Array<{ currency: string; available_balance: string }>;
-      const usdtBalance = balances.find(b => b.currency === "USDT");
-      return {
-        success: true,
-        balance: usdtBalance ? `${usdtBalance.available_balance} USDT` : "Connected",
-        message: "API keys are valid and connected to Delta Exchange",
-      };
-    }
-
-    return {
-      success: false,
-      message: (data.message as string) || "Invalid API keys or connection failed",
-    };
+    return { success: false, message: errorMsg };
   } catch (err) {
     logger.error({ err }, "Delta Exchange API verification failed");
     return {
       success: false,
-      message: "Failed to connect to Delta Exchange. Check your API keys.",
+      message: `Network error: ${err instanceof Error ? err.message : "Could not reach Delta Exchange"}`,
     };
   }
 }
@@ -70,6 +92,8 @@ export async function placeDeltaOrder(
   quantity: number,
   price?: number
 ): Promise<DeltaOrderResult> {
+  const baseUrl = DELTA_INDIA_URL;
+
   try {
     const timestamp = Math.floor(Date.now() / 1000);
     const path = "/v2/orders";
@@ -85,7 +109,7 @@ export async function placeDeltaOrder(
     const bodyStr = JSON.stringify(orderBody);
     const signature = generateSignature(apiSecret, "POST", timestamp, path, bodyStr);
 
-    const response = await fetch(DELTA_BASE_URL + path, {
+    const response = await fetch(baseUrl + path, {
       method: "POST",
       headers: {
         "api-key": apiKey,
@@ -97,6 +121,7 @@ export async function placeDeltaOrder(
     });
 
     const data = await response.json() as Record<string, unknown>;
+    logger.info({ baseUrl, status: response.status, symbol, action }, "Delta Exchange order response");
 
     if (response.ok && data.result) {
       const result = data.result as { id: string };
@@ -108,9 +133,13 @@ export async function placeDeltaOrder(
       };
     }
 
+    const errorMsg = (data.error as Record<string, unknown>)?.code as string
+      || data.message as string
+      || "Order placement failed";
+
     return {
       success: false,
-      message: (data.message as string) || "Order placement failed",
+      message: errorMsg,
       rawResponse: JSON.stringify(data),
     };
   } catch (err) {

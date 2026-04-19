@@ -131,13 +131,21 @@ export default function ApiKeysPage() {
                   ? <CheckCircle2 className="w-4 h-4 text-green-400 shrink-0 mt-0.5" />
                   : <XCircle className="w-4 h-4 text-destructive shrink-0 mt-0.5" />
                 }
-                <div>
+                <div className="flex-1 min-w-0">
                   <p className={cn("text-xs font-medium", verifyResult.valid ? "text-green-400" : "text-destructive")}>
                     {verifyResult.valid ? "Connection verified" : "Connection failed"}
                   </p>
                   <p className="text-xs text-muted-foreground mt-0.5">{verifyResult.message}</p>
                   {verifyResult.balance && (
-                    <p className="text-xs text-muted-foreground">Balance: {verifyResult.balance}</p>
+                    <p className="text-xs text-foreground font-medium mt-0.5">Balance: {verifyResult.balance}</p>
+                  )}
+                  {!verifyResult.valid && (
+                    <div className="mt-2 space-y-0.5">
+                      <p className="text-[11px] text-muted-foreground">Common fixes:</p>
+                      <p className="text-[11px] text-muted-foreground">• Make sure you whitelisted <span className="font-mono text-foreground">{SERVER_IP}</span> on Delta Exchange</p>
+                      <p className="text-[11px] text-muted-foreground">• Enable the <strong className="text-foreground">Trading</strong> permission on your API key</p>
+                      <p className="text-[11px] text-muted-foreground">• Double-check the API key and secret are copied correctly</p>
+                    </div>
                   )}
                 </div>
               </div>
