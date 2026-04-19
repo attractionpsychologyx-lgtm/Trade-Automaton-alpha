@@ -16,6 +16,7 @@ import {
   Loader2,
   KeyRound,
   Plus,
+  BarChart3,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useEffect, useState } from "react";
@@ -219,7 +220,15 @@ function StrategyShowcase({
       </div>
 
       <div className="p-5 border-b border-border">
-        <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-3">Performance</p>
+        <div className="flex items-center justify-between mb-3">
+          <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Performance</p>
+          <Link
+            href={`/strategies/${strategy.id}/performance`}
+            className="text-[11px] text-primary hover:underline flex items-center gap-1"
+          >
+            <BarChart3 className="w-3 h-3" />View detailed charts
+          </Link>
+        </div>
         {perfLoading ? (
           <div className="flex items-center justify-center py-6">
             <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />

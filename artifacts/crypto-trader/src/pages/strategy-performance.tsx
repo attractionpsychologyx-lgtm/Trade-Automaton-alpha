@@ -10,8 +10,16 @@ import {
   ResponsiveContainer,
   CartesianGrid,
   ReferenceLine,
+  AreaChart,
+  Area,
+  BarChart,
+  Bar,
+  Cell,
+  PieChart,
+  Pie,
+  Legend,
 } from "recharts";
-import { ArrowLeft, TrendingUp, TrendingDown, Activity, Target, AlertTriangle } from "lucide-react";
+import { ArrowLeft, TrendingUp, TrendingDown, Activity, Target, AlertTriangle, PieChart as PieIcon, BarChart3 } from "lucide-react";
 import { AppLayout } from "@/components/layout/app-layout";
 import { cn } from "@/lib/utils";
 
@@ -145,8 +153,8 @@ export default function StrategyPerformancePage() {
   return (
     <AppLayout>
       <div className="max-w-6xl mx-auto p-4 sm:p-6 space-y-6">
-        <Link href="/dashboard" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
-          <ArrowLeft className="w-3.5 h-3.5" /> Back to dashboard
+        <Link href="/strategies" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="w-3.5 h-3.5" /> Back to strategies
         </Link>
 
         <div>
@@ -196,9 +204,15 @@ export default function StrategyPerformancePage() {
               No closed trades yet — chart will populate as your strategy completes round trips.
             </div>
           ) : (
-            <div className="h-64">
+            <div className="h-72">
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={equity} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+                <AreaChart data={equity} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="equityFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#22d3ee" stopOpacity={0.45} />
+                      <stop offset="100%" stopColor="#22d3ee" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
                   <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} stroke="#94a3b8" />
                   <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} stroke="#94a3b8" />
@@ -208,12 +222,159 @@ export default function StrategyPerformancePage() {
                     labelStyle={{ color: "#94a3b8" }}
                     formatter={(v: number) => [fmtMoney(v), "Cumulative P&L"]}
                   />
-                  <Line type="monotone" dataKey="cumulative" stroke="#22d3ee" strokeWidth={2} dot={false} />
-                </LineChart>
+                  <Area type="monotone" dataKey="cumulative" stroke="#22d3ee" strokeWidth={2} fill="url(#equityFill)" />
+                </AreaChart>
               </ResponsiveContainer>
             </div>
           )}
         </div>
+
+        {/* P&L per trade + Win/Loss split */}
+        {s && trades.length > 0 && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div className="border border-border bg-card rounded-xl p-4 lg:col-span-2">
+              <div className="flex items-center justify-between mb-3">
+                <p className="text-sm font-semibold text-foreground flex items-center gap-2">
+                  <BarChart3 className="w-4 h-4 text-primary" /> P&L per trade
+                </p>
+                <p className="text-[11px] text-muted-foreground">Last {Math.min(trades.length, 30)} closed</p>
+              </div>
+              <div className="h-64">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={[...trades]
+                      .filter((t) => t.pnl != null && t.exitAt)
+                      .slice(0, 30)
+                      .reverse()
+                      .map((t, i) => ({
+                        idx: i + 1,
+                        pnl: t.pnl ?? 0,
+                        symbol: t.symbol,
+                        exit: t.exitAt ? format(new Date(t.exitAt), "MMM d HH:mm") : "",
+                      }))}
+                    margin={{ top: 10, right: 16, left: 0, bottom: 0 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
+                    <XAxis dataKey="idx" tick={{ fill: "#94a3b8", fontSize: 11 }} stroke="#94a3b8" />
+                    <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} stroke="#94a3b8" />
+                    <ReferenceLine y={0} stroke="#ffffff30" />
+                    <Tooltip
+                      contentStyle={{ background: "#0a0a0a", border: "1px solid #2a2a2a", borderRadius: 8, fontSize: 12 }}
+                      labelStyle={{ color: "#94a3b8" }}
+                      formatter={(v: number) => [fmtMoney(v), "P&L"]}
+                      labelFormatter={(_: unknown, payload: Array<{ payload?: { symbol?: string; exit?: string } }>) => {
+                        const p = payload?.[0]?.payload;
+                        return p ? `${p.symbol ?? ""} · ${p.exit ?? ""}` : "";
+                      }}
+                    />
+                    <Bar dataKey="pnl" radius={[3, 3, 0, 0]}>
+                      {[...trades]
+                        .filter((t) => t.pnl != null && t.exitAt)
+                        .slice(0, 30)
+                        .reverse()
+                        .map((t, i) => (
+                          <Cell key={i} fill={(t.pnl ?? 0) >= 0 ? "#22c55e" : "#ef4444"} />
+                        ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="border border-border bg-card rounded-xl p-4">
+              <p className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
+                <PieIcon className="w-4 h-4 text-primary" /> Win / Loss split
+              </p>
+              <div className="h-48">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={[
+                        { name: "Wins", value: s.winningTrades, color: "#22c55e" },
+                        { name: "Losses", value: s.losingTrades, color: "#ef4444" },
+                        { name: "Break-even", value: s.breakEvenTrades, color: "#64748b" },
+                      ].filter((d) => d.value > 0)}
+                      dataKey="value"
+                      nameKey="name"
+                      innerRadius={45}
+                      outerRadius={70}
+                      paddingAngle={2}
+                      stroke="none"
+                    >
+                      {[
+                        { name: "Wins", color: "#22c55e" },
+                        { name: "Losses", color: "#ef4444" },
+                        { name: "Break-even", color: "#64748b" },
+                      ].map((d, i) => (
+                        <Cell key={i} fill={d.color} />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      contentStyle={{ background: "#0a0a0a", border: "1px solid #2a2a2a", borderRadius: 8, fontSize: 12 }}
+                      formatter={(v: number, name: string) => [`${v} trade${v === 1 ? "" : "s"}`, name]}
+                    />
+                    <Legend wrapperStyle={{ fontSize: 11, color: "#94a3b8" }} iconSize={8} />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+                <div>
+                  <p className="text-base font-bold text-green-400">{s.winningTrades}</p>
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Wins</p>
+                </div>
+                <div>
+                  <p className="text-base font-bold text-red-400">{s.losingTrades}</p>
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Losses</p>
+                </div>
+                <div>
+                  <p className="text-base font-bold text-muted-foreground">{s.breakEvenTrades}</p>
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Break-even</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Drawdown over time */}
+        {equity.length > 1 && (() => {
+          let peak = -Infinity;
+          const ddSeries = equity.map((p) => {
+            if (p.cumulative > peak) peak = p.cumulative;
+            return { label: p.label, drawdown: p.cumulative - peak };
+          });
+          return (
+            <div className="border border-border bg-card rounded-xl p-4">
+              <div className="flex items-center justify-between mb-3">
+                <p className="text-sm font-semibold text-foreground flex items-center gap-2">
+                  <TrendingDown className="w-4 h-4 text-red-400" /> Drawdown
+                </p>
+                <p className="text-[11px] text-muted-foreground">distance below the running peak</p>
+              </div>
+              <div className="h-48">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={ddSeries} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="ddFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#ef4444" stopOpacity={0} />
+                        <stop offset="100%" stopColor="#ef4444" stopOpacity={0.4} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
+                    <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} stroke="#94a3b8" />
+                    <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} stroke="#94a3b8" />
+                    <ReferenceLine y={0} stroke="#ffffff30" />
+                    <Tooltip
+                      contentStyle={{ background: "#0a0a0a", border: "1px solid #2a2a2a", borderRadius: 8, fontSize: 12 }}
+                      labelStyle={{ color: "#94a3b8" }}
+                      formatter={(v: number) => [fmtMoney(v), "Drawdown"]}
+                    />
+                    <Area type="monotone" dataKey="drawdown" stroke="#ef4444" strokeWidth={2} fill="url(#ddFill)" />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Trades table */}
         <div className="border border-border bg-card rounded-xl overflow-hidden">
