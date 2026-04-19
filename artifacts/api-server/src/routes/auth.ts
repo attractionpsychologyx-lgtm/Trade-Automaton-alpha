@@ -4,7 +4,7 @@ import { randomBytes } from "crypto";
 import { eq } from "drizzle-orm";
 import { db, usersTable } from "@workspace/db";
 import { LoginUserBody } from "@workspace/api-zod";
-import { sendVerificationEmail } from "../lib/emailService";
+import { sendVerificationEmail, sendPasswordResetEmail } from "../lib/emailService";
 
 const router: IRouter = Router();
 
@@ -237,6 +237,70 @@ router.get("/auth/me", async (req, res): Promise<void> => {
     selectedAlgorithm: user.selectedAlgorithm,
     createdAt: user.createdAt,
   });
+});
+
+router.post("/auth/forgot-password", async (req, res): Promise<void> => {
+  const { email } = req.body as { email?: string };
+
+  if (!email) {
+    res.status(400).json({ message: "Email is required" });
+    return;
+  }
+
+  const [user] = await db
+    .select({ id: usersTable.id, name: usersTable.name, email: usersTable.email })
+    .from(usersTable)
+    .where(eq(usersTable.email, email.toLowerCase().trim()))
+    .limit(1);
+
+  if (user) {
+    const token = generateVerificationToken();
+    const expiry = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+
+    await db
+      .update(usersTable)
+      .set({ passwordResetToken: token, passwordResetExpiry: expiry })
+      .where(eq(usersTable.id, user.id));
+
+    await sendPasswordResetEmail(user.email, user.name, token);
+  }
+
+  // Always return success to prevent email enumeration
+  res.json({ message: "If an account with that email exists, we've sent a reset link." });
+});
+
+router.post("/auth/reset-password", async (req, res): Promise<void> => {
+  const { token, password } = req.body as { token?: string; password?: string };
+
+  if (!token || !password) {
+    res.status(400).json({ message: "Token and new password are required" });
+    return;
+  }
+
+  if (password.length < 8) {
+    res.status(400).json({ message: "Password must be at least 8 characters" });
+    return;
+  }
+
+  const [user] = await db
+    .select({ id: usersTable.id, passwordResetExpiry: usersTable.passwordResetExpiry })
+    .from(usersTable)
+    .where(eq(usersTable.passwordResetToken, token))
+    .limit(1);
+
+  if (!user || !user.passwordResetExpiry || user.passwordResetExpiry < new Date()) {
+    res.status(400).json({ message: "Reset link is invalid or has expired" });
+    return;
+  }
+
+  const passwordHash = await bcrypt.hash(password, 12);
+
+  await db
+    .update(usersTable)
+    .set({ passwordHash, passwordResetToken: null, passwordResetExpiry: null })
+    .where(eq(usersTable.id, user.id));
+
+  res.json({ message: "Password updated successfully" });
 });
 
 export default router;
