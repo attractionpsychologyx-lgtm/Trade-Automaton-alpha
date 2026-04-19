@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Activity, Menu, X, ArrowRight, TrendingUp, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { RiskBar } from "./risk-bar";
 
 const NAV_LINKS = [
   { href: "/", label: "Home" },
@@ -15,7 +16,7 @@ function PublicNav() {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <header className="fixed top-0 left-0 right-0 z-50 border-b border-white/8 bg-background/80 backdrop-blur-xl">
+    <header className="sticky top-0 left-0 right-0 z-50 border-b border-white/8 bg-background/80 backdrop-blur-xl">
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
         <div className="flex items-center justify-between h-16">
           {/* Logo */}
@@ -168,8 +169,9 @@ function PublicFooter() {
 export function PublicLayout({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen bg-background flex flex-col">
+      <RiskBar />
       <PublicNav />
-      <main className="flex-1 pt-16">
+      <main className="flex-1">
         {children}
       </main>
       <PublicFooter />

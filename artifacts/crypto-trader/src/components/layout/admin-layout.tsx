@@ -1,6 +1,7 @@
 import { type ReactNode } from "react";
 import { Link, useLocation, Redirect } from "wouter";
 import { useAuth } from "@/lib/auth-context";
+import { RiskBar } from "./risk-bar";
 import {
   LayoutDashboard,
   Users,
@@ -84,9 +85,12 @@ export function AdminLayout({ children }: { children: ReactNode }) {
   if (!user.isAdmin) return <Redirect to="/dashboard" />;
 
   return (
-    <div className="flex h-screen bg-background overflow-hidden">
-      <AdminSidebar />
-      <main className="flex-1 overflow-y-auto">{children}</main>
+    <div className="flex flex-col h-screen bg-background overflow-hidden">
+      <RiskBar />
+      <div className="flex flex-1 overflow-hidden">
+        <AdminSidebar />
+        <main className="flex-1 overflow-y-auto">{children}</main>
+      </div>
     </div>
   );
 }

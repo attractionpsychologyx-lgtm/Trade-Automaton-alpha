@@ -3,6 +3,7 @@ import { Sidebar } from "./sidebar";
 import { useAuth } from "@/lib/auth-context";
 import { Redirect } from "wouter";
 import { useTradeNotifications } from "@/hooks/use-trade-notifications";
+import { RiskBar } from "./risk-bar";
 
 interface AppLayoutProps {
   children: ReactNode;
@@ -25,11 +26,14 @@ export function AppLayout({ children }: AppLayoutProps) {
   }
 
   return (
-    <div className="flex h-screen bg-background overflow-hidden">
-      <Sidebar />
-      <main className="flex-1 overflow-y-auto">
-        {children}
-      </main>
+    <div className="flex flex-col h-screen bg-background overflow-hidden">
+      <RiskBar />
+      <div className="flex flex-1 overflow-hidden">
+        <Sidebar />
+        <main className="flex-1 overflow-y-auto">
+          {children}
+        </main>
+      </div>
     </div>
   );
 }
