@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useLocation } from "wouter";
+import { useLocation } from "wouter";
 import { useLoginUser } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Activity } from "lucide-react";
@@ -96,10 +96,7 @@ export default function LoginPage() {
           </form>
 
           <p className="mt-5 text-center text-sm text-muted-foreground">
-            No account?{" "}
-            <Link href="/register" className="text-primary hover:underline">
-              Create one
-            </Link>
+            Contact your administrator to get access.
           </p>
         </div>
       </div>

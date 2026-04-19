@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import bcrypt from "bcrypt";
 import { eq, desc, count, and } from "drizzle-orm";
 import { db, usersTable, apiKeysTable, tradeLogsTable, webhookLogsTable, plansTable, strategySettingsTable } from "@workspace/db";
 import { requireAdmin } from "../middlewares/auth";
@@ -46,6 +47,53 @@ router.get("/admin/users", requireAdmin, async (req, res): Promise<void> => {
     .orderBy(desc(usersTable.createdAt));
 
   res.json(users);
+});
+
+router.post("/admin/users", requireAdmin, async (req, res): Promise<void> => {
+  const { name, email, password, isSubscribed, subscriptionPlan } = req.body as {
+    name: string;
+    email: string;
+    password: string;
+    isSubscribed?: boolean;
+    subscriptionPlan?: string;
+  };
+
+  if (!name || !email || !password) {
+    res.status(400).json({ error: "name, email and password are required" });
+    return;
+  }
+
+  const [existing] = await db.select().from(usersTable).where(eq(usersTable.email, email.toLowerCase()));
+  if (existing) {
+    res.status(400).json({ error: "Email already registered", message: "An account with this email already exists" });
+    return;
+  }
+
+  const passwordHash = await bcrypt.hash(password, 12);
+
+  const [user] = await db
+    .insert(usersTable)
+    .values({
+      name,
+      email: email.toLowerCase(),
+      passwordHash,
+      isSubscribed: isSubscribed || false,
+      subscriptionPlan: subscriptionPlan || null,
+      subscriptionActivatedAt: isSubscribed ? new Date() : null,
+    })
+    .returning({
+      id: usersTable.id,
+      name: usersTable.name,
+      email: usersTable.email,
+      isAdmin: usersTable.isAdmin,
+      isBanned: usersTable.isBanned,
+      isSubscribed: usersTable.isSubscribed,
+      subscriptionPlan: usersTable.subscriptionPlan,
+      tradingEnabled: usersTable.tradingEnabled,
+      createdAt: usersTable.createdAt,
+    });
+
+  res.status(201).json(user);
 });
 
 router.patch("/admin/users/:id", requireAdmin, async (req, res): Promise<void> => {

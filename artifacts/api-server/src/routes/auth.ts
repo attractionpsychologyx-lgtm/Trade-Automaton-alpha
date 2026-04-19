@@ -2,54 +2,12 @@ import { Router, type IRouter } from "express";
 import bcrypt from "bcrypt";
 import { eq } from "drizzle-orm";
 import { db, usersTable } from "@workspace/db";
-import { RegisterUserBody, LoginUserBody } from "@workspace/api-zod";
+import { LoginUserBody } from "@workspace/api-zod";
 
 const router: IRouter = Router();
 
-router.post("/auth/register", async (req, res): Promise<void> => {
-  const parsed = RegisterUserBody.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: "Invalid input", message: parsed.error.message });
-    return;
-  }
-
-  const { email, password, name } = parsed.data;
-
-  const [existing] = await db
-    .select()
-    .from(usersTable)
-    .where(eq(usersTable.email, email.toLowerCase()));
-
-  if (existing) {
-    res.status(400).json({ error: "Email already registered", message: "An account with this email already exists" });
-    return;
-  }
-
-  const passwordHash = await bcrypt.hash(password, 12);
-
-  const [user] = await db
-    .insert(usersTable)
-    .values({
-      email: email.toLowerCase(),
-      passwordHash,
-      name,
-    })
-    .returning();
-
-  req.session.userId = user.id;
-
-  res.status(201).json({
-    user: {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      isSubscribed: user.isSubscribed,
-      tradingEnabled: user.tradingEnabled,
-      selectedAlgorithm: user.selectedAlgorithm,
-      createdAt: user.createdAt,
-    },
-    message: "Account created successfully",
-  });
+router.post("/auth/register", (_req, res): void => {
+  res.status(403).json({ error: "Registration disabled", message: "New accounts are created by the platform administrator only." });
 });
 
 router.post("/auth/login", async (req, res): Promise<void> => {
