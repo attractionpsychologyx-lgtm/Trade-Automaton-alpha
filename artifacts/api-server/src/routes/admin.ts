@@ -19,6 +19,7 @@ const GATEWAY_DEFAULTS = [
   { name: "coingate",          displayName: "CoinGate",           category: "crypto" },
   { name: "binancepay",        displayName: "Binance Pay",        category: "crypto" },
   { name: "coinbase_commerce", displayName: "Coinbase Commerce",  category: "crypto" },
+  { name: "offline_payment",  displayName: "Offline Payment",    category: "offline" },
 ];
 
 const router: IRouter = Router();

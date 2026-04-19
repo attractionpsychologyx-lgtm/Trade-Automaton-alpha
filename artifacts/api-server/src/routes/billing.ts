@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq, desc, and, sql } from "drizzle-orm";
-import { db, usersTable, plansTable, paymentsTable } from "@workspace/db";
+import { db, usersTable, plansTable, paymentsTable, paymentGatewaysTable } from "@workspace/db";
 import { requireAuth, requireAdmin } from "../middlewares/auth";
 import { randomBytes } from "crypto";
 
@@ -28,6 +28,16 @@ router.post("/billing/offline", requireAuth, async (req, res): Promise<void> => 
 
   if (!planId || !gateway) {
     res.status(400).json({ error: "planId and gateway are required" });
+    return;
+  }
+
+  const [offlineSetting] = await db
+    .select({ enabled: paymentGatewaysTable.enabled })
+    .from(paymentGatewaysTable)
+    .where(eq(paymentGatewaysTable.name, "offline_payment"));
+
+  if (offlineSetting && !offlineSetting.enabled) {
+    res.status(403).json({ error: "Offline payment is currently disabled by the admin" });
     return;
   }
 

@@ -10,6 +10,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   india: "India — Fiat Gateways",
   international: "International — Fiat Gateways",
   crypto: "Crypto Payment Gateways",
+  offline: "Offline Payments",
 };
 
 const FIELD_LABELS: Record<string, { apiKey: string; apiSecret: string; webhookSecret: string }> = {
@@ -116,12 +117,15 @@ function GatewayCard({ gw, onUpdate }: GatewayCardProps) {
         )} />
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-foreground">{gw.displayName}</p>
-          {hasKeys && (
+          {gw.name === "offline_payment" ? (
+            <p className="text-xs text-muted-foreground">
+              {enabled ? "Active — users can submit offline payments" : "Disabled — users cannot submit offline payments"}
+            </p>
+          ) : hasKeys ? (
             <p className="text-xs text-muted-foreground">
               {enabled ? "Active" : "Configured"} · Keys saved
             </p>
-          )}
-          {!hasKeys && (
+          ) : (
             <p className="text-xs text-muted-foreground/50">No keys configured</p>
           )}
         </div>
@@ -148,48 +152,61 @@ function GatewayCard({ gw, onUpdate }: GatewayCardProps) {
       </div>
 
       {expanded && (
-        <form onSubmit={handleSave} className="px-4 pb-4 border-t border-border/50 pt-3 space-y-3">
-          {labels.apiKey !== "–" && (
-            <MaskedInput label={labels.apiKey} value={apiKey} onChange={setApiKey} />
-          )}
-          {labels.apiSecret !== "–" && (
-            <MaskedInput label={labels.apiSecret} value={apiSecret} onChange={setApiSecret} />
-          )}
-          {labels.webhookSecret !== "–" && (
-            <MaskedInput label={labels.webhookSecret} value={webhookSecret} onChange={setWebhookSecret} />
-          )}
-          <div className="flex items-center gap-2 pt-1">
-            <button
-              type="submit"
-              disabled={saving}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-primary text-primary-foreground text-xs font-medium rounded hover:opacity-90 transition-opacity disabled:opacity-50"
-            >
-              {saving ? (
-                <Loader2 className="w-3 h-3 animate-spin" />
-              ) : saved ? (
-                <CheckCircle2 className="w-3 h-3" />
-              ) : (
-                <Save className="w-3 h-3" />
-              )}
-              {saving ? "Saving…" : saved ? "Saved!" : "Save keys"}
-            </button>
-            {hasKeys && (
-              <button
-                type="button"
-                onClick={async () => {
-                  if (!confirm("Clear all keys for this gateway?")) return;
-                  await adminApi.updatePaymentGateway(gw.name, { apiKey: "", apiSecret: "", webhookSecret: "" });
-                  setApiKey(""); setApiSecret(""); setWebhookSecret("");
-                  onUpdate({ ...gw, apiKey: null, apiSecret: null, webhookSecret: null });
-                }}
-                className="flex items-center gap-1.5 px-3 py-1.5 border border-destructive/30 text-destructive text-xs rounded hover:bg-destructive/10 transition-colors"
-              >
-                <XCircle className="w-3 h-3" />
-                Clear keys
-              </button>
-            )}
+        gw.name === "offline_payment" ? (
+          <div className="px-4 pb-4 border-t border-border/50 pt-3 space-y-2">
+            <p className="text-xs text-muted-foreground">
+              When enabled, users can submit payments via <strong className="text-foreground">Bank Transfer, UPI, or Cash</strong>.
+              They enter their transaction reference and you approve or reject from the <strong className="text-foreground">Admin → Billing</strong> page.
+              No API keys required.
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Toggle the switch above to enable or disable this option for users.
+            </p>
           </div>
-        </form>
+        ) : (
+          <form onSubmit={handleSave} className="px-4 pb-4 border-t border-border/50 pt-3 space-y-3">
+            {labels.apiKey !== "–" && (
+              <MaskedInput label={labels.apiKey} value={apiKey} onChange={setApiKey} />
+            )}
+            {labels.apiSecret !== "–" && (
+              <MaskedInput label={labels.apiSecret} value={apiSecret} onChange={setApiSecret} />
+            )}
+            {labels.webhookSecret !== "–" && (
+              <MaskedInput label={labels.webhookSecret} value={webhookSecret} onChange={setWebhookSecret} />
+            )}
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="submit"
+                disabled={saving}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-primary text-primary-foreground text-xs font-medium rounded hover:opacity-90 transition-opacity disabled:opacity-50"
+              >
+                {saving ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : saved ? (
+                  <CheckCircle2 className="w-3 h-3" />
+                ) : (
+                  <Save className="w-3 h-3" />
+                )}
+                {saving ? "Saving…" : saved ? "Saved!" : "Save keys"}
+              </button>
+              {hasKeys && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!confirm("Clear all keys for this gateway?")) return;
+                    await adminApi.updatePaymentGateway(gw.name, { apiKey: "", apiSecret: "", webhookSecret: "" });
+                    setApiKey(""); setApiSecret(""); setWebhookSecret("");
+                    onUpdate({ ...gw, apiKey: null, apiSecret: null, webhookSecret: null });
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 border border-destructive/30 text-destructive text-xs rounded hover:bg-destructive/10 transition-colors"
+                >
+                  <XCircle className="w-3 h-3" />
+                  Clear keys
+                </button>
+              )}
+            </div>
+          </form>
+        )
       )}
     </div>
   );
@@ -211,7 +228,7 @@ export default function AdminPaymentsPage() {
     setGateways(prev => prev.map(g => g.name === updated.name ? updated : g));
   };
 
-  const categories = ["india", "international", "crypto"];
+  const categories = ["offline", "india", "international", "crypto"];
   const byCategory = (cat: string) => gateways.filter(g => g.category === cat);
   const enabledCount = gateways.filter(g => g.enabled).length;
 
