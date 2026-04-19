@@ -31,7 +31,7 @@ router.get("/payment-gateways/enabled", async (_req, res): Promise<void> => {
 
 // ── User: submit offline payment ──────────────────────────────────────────────
 router.post("/billing/offline", requireAuth, async (req, res): Promise<void> => {
-  const userId = (req as any).user?.id as number;
+  const userId = req.session.userId as number;
   const { planId, gateway, transactionId, proofNotes, currency, couponCode } = req.body as {
     planId: number;
     gateway: string;
@@ -131,7 +131,7 @@ router.post("/billing/offline", requireAuth, async (req, res): Promise<void> => 
 
 // ── User: list own payments ───────────────────────────────────────────────────
 router.get("/billing/my-payments", requireAuth, async (req, res): Promise<void> => {
-  const userId = (req as any).user?.id as number;
+  const userId = req.session.userId as number;
   const payments = await db
     .select()
     .from(paymentsTable)
@@ -143,8 +143,7 @@ router.get("/billing/my-payments", requireAuth, async (req, res): Promise<void> 
 
 // ── User: get single invoice ──────────────────────────────────────────────────
 router.get("/billing/invoice/:invoiceNumber", requireAuth, async (req, res): Promise<void> => {
-  const userId = (req as any).user?.id as number;
-  const isAdmin = (req as any).user?.isAdmin as boolean;
+  const userId = req.session.userId as number;
   const { invoiceNumber } = req.params;
 
   const [payment] = await db
@@ -156,7 +155,8 @@ router.get("/billing/invoice/:invoiceNumber", requireAuth, async (req, res): Pro
     res.status(404).json({ error: "Invoice not found" });
     return;
   }
-  if (!isAdmin && payment.userId !== userId) {
+  const [me] = await db.select({ isAdmin: usersTable.isAdmin }).from(usersTable).where(eq(usersTable.id, userId));
+  if (!me?.isAdmin && payment.userId !== userId) {
     res.status(403).json({ error: "Forbidden" });
     return;
   }
