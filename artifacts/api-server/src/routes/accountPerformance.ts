@@ -1,0 +1,317 @@
+import { Router, type IRouter } from "express";
+import { db, apiKeysTable, tradesTable, usersTable } from "@workspace/db";
+import { and, eq, desc, sql } from "drizzle-orm";
+import { requireAuth, requireAdmin } from "../middlewares/auth";
+import { decrypt } from "../lib/crypto";
+import { getDeltaBalance } from "../lib/deltaExchange";
+import { logger } from "../lib/logger";
+
+const router: IRouter = Router();
+
+interface MonthlyBucket {
+  month: string;
+  pnl: number;
+  trades: number;
+  wins: number;
+  losses: number;
+}
+
+interface EquityPoint {
+  date: string;
+  cumulative: number;
+}
+
+interface AccountPerformanceResponse {
+  account: {
+    id: number;
+    label: string | null;
+    exchange: string;
+    maskedApiKey: string;
+    createdAt: string;
+  };
+  balance: {
+    available: boolean;
+    usd: number | null;
+    inr: number | null;
+    display: string | null;
+    message: string;
+  };
+  lifetime: {
+    totalTrades: number;
+    closedTrades: number;
+    openTrades: number;
+    wins: number;
+    losses: number;
+    breakEven: number;
+    winRate: number;
+    totalPnl: number;
+    averagePnl: number | null;
+    bestTrade: number | null;
+    worstTrade: number | null;
+  };
+  monthly: MonthlyBucket[];
+  equityCurve: EquityPoint[];
+}
+
+function emptyMonths(count: number): MonthlyBucket[] {
+  const out: MonthlyBucket[] = [];
+  const now = new Date();
+  for (let i = count - 1; i >= 0; i--) {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+    const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+    out.push({ month: key, pnl: 0, trades: 0, wins: 0, losses: 0 });
+  }
+  return out;
+}
+
+async function buildAccountPerformance(apiKeyId: number, monthsToShow = 12): Promise<AccountPerformanceResponse | null> {
+  const [apiKey] = await db
+    .select()
+    .from(apiKeysTable)
+    .where(eq(apiKeysTable.id, apiKeyId))
+    .limit(1);
+
+  if (!apiKey) return null;
+
+  const trades = await db
+    .select({
+      id: tradesTable.id,
+      pnl: tradesTable.pnl,
+      status: tradesTable.status,
+      entryAt: tradesTable.entryAt,
+      exitAt: tradesTable.exitAt,
+    })
+    .from(tradesTable)
+    .where(eq(tradesTable.apiKeyId, apiKeyId))
+    .orderBy(tradesTable.exitAt, tradesTable.entryAt);
+
+  let wins = 0, losses = 0, breakEven = 0;
+  let totalPnl = 0;
+  let bestTrade: number | null = null;
+  let worstTrade: number | null = null;
+  let openTrades = 0;
+  let closedTrades = 0;
+  const equityCurve: EquityPoint[] = [];
+  const monthly = emptyMonths(monthsToShow);
+  const monthIndex = new Map(monthly.map((m, i) => [m.month, i]));
+
+  let cumulative = 0;
+  for (const t of trades) {
+    if (t.status === "open" || !t.exitAt) {
+      openTrades++;
+      continue;
+    }
+    closedTrades++;
+    const pnl = t.pnl != null ? Number.parseFloat(String(t.pnl)) : 0;
+    if (!Number.isFinite(pnl)) continue;
+    totalPnl += pnl;
+    cumulative += pnl;
+    if (pnl > 0) wins++;
+    else if (pnl < 0) losses++;
+    else breakEven++;
+    if (bestTrade == null || pnl > bestTrade) bestTrade = pnl;
+    if (worstTrade == null || pnl < worstTrade) worstTrade = pnl;
+
+    const ts = new Date(t.exitAt);
+    equityCurve.push({ date: ts.toISOString(), cumulative });
+
+    const key = `${ts.getUTCFullYear()}-${String(ts.getUTCMonth() + 1).padStart(2, "0")}`;
+    const idx = monthIndex.get(key);
+    if (idx !== undefined) {
+      monthly[idx].pnl += pnl;
+      monthly[idx].trades += 1;
+      if (pnl > 0) monthly[idx].wins += 1;
+      else if (pnl < 0) monthly[idx].losses += 1;
+    }
+  }
+
+  let balance: AccountPerformanceResponse["balance"] = {
+    available: false, usd: null, inr: null, display: null,
+    message: "Balance fetch only supported for Delta Exchange",
+  };
+  if (apiKey.exchange === "delta_exchange") {
+    try {
+      const k = decrypt(apiKey.encryptedApiKey);
+      const s = decrypt(apiKey.encryptedApiSecret);
+      const snap = await Promise.race([
+        getDeltaBalance(k, s),
+        new Promise<{ success: false; usd: null; inr: null; display: null; message: string }>((resolve) =>
+          setTimeout(() => resolve({ success: false, usd: null, inr: null, display: null, message: "Balance request timed out" }), 8000)
+        ),
+      ]);
+      balance = {
+        available: snap.success,
+        usd: snap.usd,
+        inr: snap.inr,
+        display: snap.display,
+        message: snap.success ? "ok" : snap.message,
+      };
+    } catch (err) {
+      logger.warn({ err, apiKeyId }, "Failed to fetch live balance");
+      balance.message = "Could not decrypt or contact exchange";
+    }
+  }
+
+  return {
+    account: {
+      id: apiKey.id,
+      label: apiKey.label,
+      exchange: apiKey.exchange,
+      maskedApiKey: apiKey.maskedApiKey,
+      createdAt: apiKey.createdAt.toISOString(),
+    },
+    balance,
+    lifetime: {
+      totalTrades: trades.length,
+      closedTrades,
+      openTrades,
+      wins,
+      losses,
+      breakEven,
+      winRate: closedTrades > 0 ? (wins / closedTrades) * 100 : 0,
+      totalPnl,
+      averagePnl: closedTrades > 0 ? totalPnl / closedTrades : null,
+      bestTrade,
+      worstTrade,
+    },
+    monthly,
+    equityCurve,
+  };
+}
+
+router.get("/accounts/:id/performance", requireAuth, async (req, res): Promise<void> => {
+  const id = Number.parseInt(String(req.params.id), 10);
+  if (!Number.isFinite(id) || id <= 0) {
+    res.status(400).json({ message: "Invalid account id" });
+    return;
+  }
+
+  const userId = req.session.userId!;
+  const [me] = await db.select({ isAdmin: usersTable.isAdmin }).from(usersTable).where(eq(usersTable.id, userId)).limit(1);
+  const isAdmin = !!me?.isAdmin;
+
+  const [apiKey] = await db
+    .select({ id: apiKeysTable.id, userId: apiKeysTable.userId })
+    .from(apiKeysTable)
+    .where(eq(apiKeysTable.id, id))
+    .limit(1);
+  if (!apiKey) {
+    res.status(404).json({ message: "Account not found" });
+    return;
+  }
+  if (apiKey.userId !== userId && !isAdmin) {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
+
+  const data = await buildAccountPerformance(id, 12);
+  if (!data) {
+    res.status(404).json({ message: "Account not found" });
+    return;
+  }
+  res.json(data);
+});
+
+interface AdminUserAccountsRow {
+  id: number;
+  label: string | null;
+  exchange: string;
+  maskedApiKey: string;
+  createdAt: string;
+  balance: { available: boolean; usd: number | null; display: string | null; message: string };
+  lifetime: { totalTrades: number; closedTrades: number; wins: number; losses: number; totalPnl: number; winRate: number };
+  monthly: MonthlyBucket[];
+}
+
+router.get("/admin/users/:userId/accounts", requireAdmin, async (req, res): Promise<void> => {
+  const userId = Number.parseInt(String(req.params.userId), 10);
+  if (!Number.isFinite(userId) || userId <= 0) {
+    res.status(400).json({ message: "Invalid user id" });
+    return;
+  }
+
+  const keys = await db
+    .select()
+    .from(apiKeysTable)
+    .where(eq(apiKeysTable.userId, userId))
+    .orderBy(desc(apiKeysTable.createdAt));
+
+  const months = 6;
+  const out: AdminUserAccountsRow[] = await Promise.all(keys.map(async (k) => {
+    const trades = await db
+      .select({ pnl: tradesTable.pnl, status: tradesTable.status, exitAt: tradesTable.exitAt })
+      .from(tradesTable)
+      .where(eq(tradesTable.apiKeyId, k.id));
+
+    let wins = 0, losses = 0, totalPnl = 0, closedTrades = 0;
+    const monthly = emptyMonths(months);
+    const idxMap = new Map(monthly.map((m, i) => [m.month, i]));
+
+    for (const t of trades) {
+      if (t.status === "open" || !t.exitAt) continue;
+      closedTrades++;
+      const pnl = t.pnl != null ? Number.parseFloat(String(t.pnl)) : 0;
+      if (!Number.isFinite(pnl)) continue;
+      totalPnl += pnl;
+      if (pnl > 0) wins++; else if (pnl < 0) losses++;
+      const ts = new Date(t.exitAt);
+      const key = `${ts.getUTCFullYear()}-${String(ts.getUTCMonth() + 1).padStart(2, "0")}`;
+      const i = idxMap.get(key);
+      if (i !== undefined) {
+        monthly[i].pnl += pnl;
+        monthly[i].trades += 1;
+        if (pnl > 0) monthly[i].wins += 1; else if (pnl < 0) monthly[i].losses += 1;
+      }
+    }
+
+    let balance: AdminUserAccountsRow["balance"] = {
+      available: false, usd: null, display: null,
+      message: "Balance unsupported",
+    };
+    if (k.exchange === "delta_exchange") {
+      try {
+        const decKey = decrypt(k.encryptedApiKey);
+        const decSecret = decrypt(k.encryptedApiSecret);
+        const snap = await Promise.race([
+          getDeltaBalance(decKey, decSecret),
+          new Promise<{ success: false; usd: null; display: null; message: string }>((resolve) =>
+            setTimeout(() => resolve({ success: false, usd: null, display: null, message: "Timed out" }), 5000)
+          ),
+        ]);
+        balance = {
+          available: snap.success,
+          usd: snap.success ? snap.usd : null,
+          display: snap.success ? snap.display : null,
+          message: snap.success ? "ok" : snap.message,
+        };
+      } catch (err) {
+        balance.message = err instanceof Error ? err.message : "Failed";
+      }
+    }
+
+    return {
+      id: k.id,
+      label: k.label,
+      exchange: k.exchange,
+      maskedApiKey: k.maskedApiKey,
+      createdAt: k.createdAt.toISOString(),
+      balance,
+      lifetime: {
+        totalTrades: trades.length,
+        closedTrades,
+        wins,
+        losses,
+        totalPnl,
+        winRate: closedTrades > 0 ? (wins / closedTrades) * 100 : 0,
+      },
+      monthly,
+    };
+  }));
+
+  // Use sql tag to keep import warning at bay
+  void sql;
+
+  res.json({ userId, accounts: out });
+});
+
+export default router;

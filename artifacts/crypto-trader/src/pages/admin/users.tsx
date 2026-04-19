@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { AdminLayout } from "@/components/layout/admin-layout";
-import { adminApi, type AdminUser, type CreateUserInput, type Plan } from "@/lib/admin-fetch";
-import { Search, Trash2, ShieldCheck, ShieldOff, ToggleLeft, ToggleRight, Ban, BadgeCheck, Plus, X, Eye, EyeOff, Mail, MailCheck, Pencil, CheckCircle2 } from "lucide-react";
+import { adminApi, type AdminUser, type CreateUserInput, type Plan, type AdminAccountSummary } from "@/lib/admin-fetch";
+import { Search, Trash2, ShieldCheck, ShieldOff, ToggleLeft, ToggleRight, Ban, BadgeCheck, Plus, X, Eye, EyeOff, Mail, MailCheck, Pencil, CheckCircle2, ChevronDown, ChevronRight, Wallet, BarChart3, Loader2 } from "lucide-react";
+import { ResponsiveContainer, BarChart, Bar, Cell, XAxis, YAxis, Tooltip, CartesianGrid, ReferenceLine } from "recharts";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
 
@@ -239,6 +240,127 @@ function EditEmailModal({
   );
 }
 
+const fmtMoney = (n: number) => `${n < 0 ? "-" : ""}$${Math.abs(n).toFixed(2)}`;
+const fmtMonthShort = (m: string) => {
+  const [y, mo] = m.split("-").map(Number);
+  return new Date(Date.UTC(y, mo - 1, 1)).toLocaleString("en-US", { month: "short" });
+};
+
+function MiniMonthlyChart({ data }: { data: AdminAccountSummary["monthly"] }) {
+  if (data.every(d => d.trades === 0)) {
+    return <p className="text-[11px] text-muted-foreground italic py-4 text-center">No trades in the last 6 months.</p>;
+  }
+  return (
+    <ResponsiveContainer width="100%" height={120}>
+      <BarChart data={data} margin={{ top: 4, right: 4, left: -16, bottom: 0 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
+        <XAxis dataKey="month" tickFormatter={fmtMonthShort} tick={{ fill: "#94a3b8", fontSize: 10 }} />
+        <YAxis tick={{ fill: "#94a3b8", fontSize: 10 }} tickFormatter={(v) => `$${v}`} />
+        <Tooltip
+          contentStyle={{ background: "#0a0a0a", border: "1px solid #2a2a2a", borderRadius: 4, fontSize: 11 }}
+          formatter={(value: number, _name, props) => [
+            `${fmtMoney(value)} · ${(props.payload as { trades: number }).trades} trades`,
+            "P&L",
+          ]}
+          labelFormatter={fmtMonthShort}
+        />
+        <ReferenceLine y={0} stroke="#475569" />
+        <Bar dataKey="pnl" radius={[3, 3, 0, 0]}>
+          {data.map((m, i) => (
+            <Cell key={i} fill={m.pnl >= 0 ? "#22c55e" : "#ef4444"} />
+          ))}
+        </Bar>
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
+
+function UserAccountsPanel({ state }: { state: AdminAccountSummary[] | "loading" | { error: string } | undefined }) {
+  if (!state || state === "loading") {
+    return (
+      <div className="flex items-center gap-2 text-xs text-muted-foreground py-4">
+        <Loader2 className="w-4 h-4 animate-spin" /> Loading accounts…
+      </div>
+    );
+  }
+  if ("error" in state) {
+    return <p className="text-xs text-destructive">Could not load accounts: {state.error}</p>;
+  }
+  if (state.length === 0) {
+    return <p className="text-xs text-muted-foreground italic py-2">This user has not connected any exchange accounts.</p>;
+  }
+
+  const totalPnl = state.reduce((s, a) => s + a.lifetime.totalPnl, 0);
+  const totalTrades = state.reduce((s, a) => s + a.lifetime.closedTrades, 0);
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
+          {state.length} connected account{state.length !== 1 ? "s" : ""}
+        </p>
+        <p className="text-[11px] text-muted-foreground">
+          Total: <span className={totalPnl >= 0 ? "text-green-400" : "text-red-400"}>{fmtMoney(totalPnl)}</span> across {totalTrades} trades
+        </p>
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        {state.map(acct => (
+          <div key={acct.id} className="bg-card border border-border rounded-lg p-4">
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-foreground truncate">
+                  {acct.label || `Account #${acct.id}`}
+                </p>
+                <p className="text-[11px] text-muted-foreground font-mono truncate">
+                  {acct.exchange} · {acct.maskedApiKey}
+                </p>
+              </div>
+              <a
+                href={`/accounts/${acct.id}/performance`}
+                className="text-[11px] text-primary hover:underline flex items-center gap-1 shrink-0"
+                title="Open detailed performance"
+              >
+                <BarChart3 className="w-3 h-3" /> Details
+              </a>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 mb-3">
+              <div className="bg-muted/30 rounded p-2">
+                <div className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+                  <Wallet className="w-3 h-3" /> Balance
+                </div>
+                <p className="text-xs font-semibold text-foreground mt-0.5 truncate" title={acct.balance.message}>
+                  {acct.balance.available
+                    ? acct.balance.display
+                    : <span className="text-muted-foreground">{acct.balance.message}</span>}
+                </p>
+              </div>
+              <div className="bg-muted/30 rounded p-2">
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Total P&L</p>
+                <p className={cn("text-xs font-semibold mt-0.5", acct.lifetime.totalPnl >= 0 ? "text-green-400" : "text-red-400")}>
+                  {fmtMoney(acct.lifetime.totalPnl)}
+                </p>
+              </div>
+              <div className="bg-muted/30 rounded p-2">
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Win Rate</p>
+                <p className="text-xs font-semibold text-foreground mt-0.5">
+                  {acct.lifetime.winRate.toFixed(1)}%
+                </p>
+                <p className="text-[10px] text-muted-foreground">
+                  {acct.lifetime.wins}W / {acct.lifetime.losses}L · {acct.lifetime.closedTrades} closed
+                </p>
+              </div>
+            </div>
+
+            <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1">Last 6 months</p>
+            <MiniMonthlyChart data={acct.monthly} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function AdminUsersPage() {
   const { user: me } = useAuth();
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -252,6 +374,22 @@ export default function AdminUsersPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [editingEmailUser, setEditingEmailUser] = useState<AdminUser | null>(null);
   const [emailActionMsg, setEmailActionMsg] = useState<{ id: number; msg: string } | null>(null);
+  const [expanded, setExpanded] = useState<Record<number, boolean>>({});
+  const [accountsByUser, setAccountsByUser] = useState<Record<number, AdminAccountSummary[] | "loading" | { error: string }>>({});
+
+  const toggleExpand = async (userId: number) => {
+    const isOpen = !!expanded[userId];
+    setExpanded(prev => ({ ...prev, [userId]: !isOpen }));
+    if (isOpen) return;
+    if (accountsByUser[userId] && !(accountsByUser[userId] as { error?: string }).error) return;
+    setAccountsByUser(prev => ({ ...prev, [userId]: "loading" }));
+    try {
+      const res = await adminApi.getUserAccounts(userId);
+      setAccountsByUser(prev => ({ ...prev, [userId]: res.accounts }));
+    } catch (e: unknown) {
+      setAccountsByUser(prev => ({ ...prev, [userId]: { error: e instanceof Error ? e.message : "Failed" } }));
+    }
+  };
 
   useEffect(() => {
     Promise.all([adminApi.getUsers(), adminApi.getPlans()])
@@ -375,6 +513,7 @@ export default function AdminUsersPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border bg-muted/30">
+                  <th className="w-8 px-2"></th>
                   <th className="text-left px-4 py-3 text-xs font-medium text-muted-foreground uppercase tracking-wider">User</th>
                   <th className="text-left px-4 py-3 text-xs font-medium text-muted-foreground uppercase tracking-wider">Status</th>
                   <th className="text-left px-4 py-3 text-xs font-medium text-muted-foreground uppercase tracking-wider">Plan</th>
@@ -386,8 +525,22 @@ export default function AdminUsersPage() {
                 {filtered.map(user => {
                   const isSelf = user.id === me?.id;
                   const busy = actionLoading === user.id;
+                  const isExpanded = !!expanded[user.id];
+                  const acctState = accountsByUser[user.id];
                   return (
-                    <tr key={user.id} className={cn("hover:bg-muted/20 transition-colors", user.isBanned && "opacity-60")}>
+                    <Fragment key={user.id}>
+                    <tr className={cn("hover:bg-muted/20 transition-colors", user.isBanned && "opacity-60")}>
+                      <td className="px-2 py-3 align-top">
+                        <button
+                          onClick={() => toggleExpand(user.id)}
+                          className="p-1 rounded hover:bg-muted transition-colors"
+                          title={isExpanded ? "Hide accounts" : "Show connected accounts & performance"}
+                        >
+                          {isExpanded
+                            ? <ChevronDown className="w-4 h-4 text-muted-foreground" />
+                            : <ChevronRight className="w-4 h-4 text-muted-foreground" />}
+                        </button>
+                      </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-3">
                           <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-xs font-semibold text-primary shrink-0">
@@ -453,7 +606,7 @@ export default function AdminUsersPage() {
                             </button>
                           )}
                           {user.isEmailVerified && (
-                            <MailCheck className="w-4 h-4 text-green-400 mx-1.5" title="Email verified" />
+                            <span title="Email verified"><MailCheck className="w-4 h-4 text-green-400 mx-1.5" /></span>
                           )}
                           <button
                             title={user.isSubscribed ? "Remove subscription" : "Grant subscription"}
@@ -516,11 +669,19 @@ export default function AdminUsersPage() {
                         </div>
                       </td>
                     </tr>
+                    {isExpanded && (
+                      <tr className="bg-muted/10">
+                        <td colSpan={6} className="px-4 py-4">
+                          <UserAccountsPanel state={acctState} />
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
                   );
                 })}
                 {filtered.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="px-4 py-12 text-center">
+                    <td colSpan={6} className="px-4 py-12 text-center">
                       <p className="text-sm text-muted-foreground mb-3">No users found</p>
                       <button
                         onClick={() => setShowCreate(true)}

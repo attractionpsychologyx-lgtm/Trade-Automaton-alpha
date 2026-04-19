@@ -55,7 +55,40 @@ export const adminApi = {
     adminFetch<EmailSettings>("/admin/email-settings", { method: "PATCH", body: JSON.stringify(data) }),
   testEmailSettings: (to: string) =>
     adminFetch<{ success: boolean; message: string }>("/admin/email-settings/test", { method: "POST", body: JSON.stringify({ to }) }),
+  getUserAccounts: (userId: number) =>
+    adminFetch<UserAccountsResponse>(`/admin/users/${userId}/accounts`),
 };
+
+export interface AdminAccountMonthly {
+  month: string;
+  pnl: number;
+  trades: number;
+  wins: number;
+  losses: number;
+}
+
+export interface AdminAccountSummary {
+  id: number;
+  label: string | null;
+  exchange: string;
+  maskedApiKey: string;
+  createdAt: string;
+  balance: { available: boolean; usd: number | null; display: string | null; message: string };
+  lifetime: {
+    totalTrades: number;
+    closedTrades: number;
+    wins: number;
+    losses: number;
+    totalPnl: number;
+    winRate: number;
+  };
+  monthly: AdminAccountMonthly[];
+}
+
+export interface UserAccountsResponse {
+  userId: number;
+  accounts: AdminAccountSummary[];
+}
 
 export interface AdminStats {
   totalUsers: number;

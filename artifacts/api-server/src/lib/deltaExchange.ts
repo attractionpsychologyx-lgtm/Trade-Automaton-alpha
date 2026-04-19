@@ -87,6 +87,74 @@ async function tryVerify(baseUrl: string, apiKey: string, apiSecret: string): Pr
   };
 }
 
+export interface DeltaBalanceSnapshot {
+  success: boolean;
+  usd: number | null;
+  inr: number | null;
+  display: string | null;
+  message: string;
+}
+
+async function tryFetchBalance(baseUrl: string, apiKey: string, apiSecret: string): Promise<DeltaBalanceSnapshot> {
+  const timestamp = Math.floor(Date.now() / 1000);
+  const path = "/v2/wallet/balances";
+  const signature = generateSignature(apiSecret, "GET", timestamp, path, "");
+  const response = await fetch(baseUrl + path, {
+    method: "GET",
+    headers: {
+      "api-key": apiKey,
+      "timestamp": timestamp.toString(),
+      "signature": signature,
+      "Content-Type": "application/json",
+    },
+  });
+  const data = await response.json() as Record<string, unknown>;
+  if (response.ok && data.result) {
+    const balances = data.result as Array<{
+      asset_symbol?: string;
+      available_balance?: string;
+      available_balance_inr?: string;
+      currency?: string | { symbol?: string };
+    }>;
+    const usdEntry = balances.find(b => {
+      const sym = b.asset_symbol
+        ?? (typeof b.currency === "string" ? b.currency : b.currency?.symbol);
+      return sym === "USD" || sym === "USDT";
+    });
+    if (usdEntry) {
+      const usd = parseFloat(usdEntry.available_balance ?? "0");
+      const inr = parseFloat(usdEntry.available_balance_inr ?? "0");
+      return {
+        success: true,
+        usd: Number.isFinite(usd) ? usd : null,
+        inr: Number.isFinite(inr) && inr > 0 ? inr : null,
+        display: inr > 0 ? `$${usd.toFixed(2)} (₹${inr.toFixed(2)})` : `$${usd.toFixed(2)}`,
+        message: "ok",
+      };
+    }
+    return { success: true, usd: 0, inr: null, display: "$0.00", message: "ok" };
+  }
+  const errorMsg = (data.error as Record<string, unknown>)?.code as string
+    || data.message as string
+    || "balance fetch failed";
+  return { success: false, usd: null, inr: null, display: null, message: errorMsg };
+}
+
+export async function getDeltaBalance(apiKey: string, apiSecret: string): Promise<DeltaBalanceSnapshot> {
+  try {
+    const india = await tryFetchBalance(DELTA_INDIA_URL, apiKey, apiSecret);
+    if (india.success) return india;
+    const global = await tryFetchBalance(DELTA_GLOBAL_URL, apiKey, apiSecret);
+    return global;
+  } catch (err) {
+    logger.warn({ err }, "Delta balance fetch failed");
+    return {
+      success: false, usd: null, inr: null, display: null,
+      message: err instanceof Error ? err.message : "Network error",
+    };
+  }
+}
+
 export async function verifyDeltaApiKey(apiKey: string, apiSecret: string): Promise<DeltaBalanceResult> {
   try {
     const indiaResult = await tryVerify(DELTA_INDIA_URL, apiKey, apiSecret);

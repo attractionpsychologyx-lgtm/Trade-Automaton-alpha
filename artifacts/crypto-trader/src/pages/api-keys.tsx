@@ -90,6 +90,12 @@ function AccountCard({ apiKey, onDeleted }: { apiKey: ApiKeyDto; onDeleted: () =
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          <a
+            href={`/accounts/${apiKey.id}/performance`}
+            className="text-xs px-3 py-1.5 border border-border text-muted-foreground hover:text-foreground hover:border-primary/50 rounded transition-colors"
+          >
+            Performance
+          </a>
           <button
             onClick={() => verify.mutate()}
             disabled={verify.isPending}
