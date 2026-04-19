@@ -182,13 +182,20 @@ async function executeTradesForUsers(
       const elapsedMs = Date.now() - userT0;
       const totalLatencyMs = Date.now() - receivedAt;
 
+      // Prefer the actual Delta fill price for the trade log, fall back to
+      // the alert's tracking price. This way the Trade Logs UI shows the
+      // price the user *actually* traded at, not just what TradingView saw.
+      const loggedPrice = ("fillPrice" in result && typeof result.fillPrice === "number" && result.fillPrice > 0)
+        ? result.fillPrice
+        : price;
+
       await db.insert(tradeLogsTable).values({
         userId: user.id,
         strategyId,
         symbol,
         action,
         quantity: tradeQuantity.toString(),
-        price: price?.toString() || null,
+        price: loggedPrice?.toString() || null,
         status: result.success ? "success" : "failed",
         errorMessage: result.success ? null : result.message,
         algorithm: algorithm || user.selectedAlgorithm || null,

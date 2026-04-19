@@ -517,6 +517,7 @@ export default function AdminStrategiesPage() {
                           action: "{{strategy.order.action}}",
                           symbol: "{{ticker}}",
                           quantity: parseFloat(strategy.defaultQuantity) || 1,
+                          price: "{{close}}",
                         }, null, 2)} />
                       </div>
                       <div className="bg-background border border-input rounded px-2.5 py-2">
@@ -524,10 +525,11 @@ export default function AdminStrategiesPage() {
   "secret": "${strategy.webhookSecret}",
   "action": "{{strategy.order.action}}",
   "symbol": "{{ticker}}",
-  "quantity": ${parseFloat(strategy.defaultQuantity) || 1}
+  "quantity": ${parseFloat(strategy.defaultQuantity) || 1},
+  "price": "{{close}}"
 }`}</pre>
                         <p className="text-[10px] text-muted-foreground mt-1.5 border-t border-border pt-1.5">
-                          Paste into the <strong className="text-foreground">Message</strong> field of a single TradingView alert. <code className="bg-muted px-0.5 rounded">{"{{strategy.order.action}}"}</code> is filled in by your Pine strategy with <code className="bg-muted px-0.5 rounded">buy</code> or <code className="bg-muted px-0.5 rounded">sell</code> automatically — one alert handles both directions.
+                          One alert handles both directions — <code className="bg-muted px-0.5 rounded">{"{{strategy.order.action}}"}</code> resolves to <code className="bg-muted px-0.5 rounded">buy</code> or <code className="bg-muted px-0.5 rounded">sell</code>. Orders are <strong className="text-foreground">always executed at market</strong> on the user's exchange; the <code className="bg-muted px-0.5 rounded">price</code> field is recorded for performance tracking only and never turned into a limit order.
                         </p>
                       </div>
                     </div>
