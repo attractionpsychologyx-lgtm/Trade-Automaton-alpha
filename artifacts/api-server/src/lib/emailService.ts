@@ -147,6 +147,116 @@ export async function sendPasswordResetEmail(
   }
 }
 
+export interface InvoiceEmailArgs {
+  toEmail: string;
+  toName: string;
+  invoiceNumber: string;
+  planName: string;
+  amount: string | number;
+  currency: string;
+  paymentType: string;
+  gateway?: string | null;
+  transactionId?: string | null;
+  subscriptionDays: number;
+  subscriptionExpiresAt: Date;
+  couponCode?: string | null;
+  discountAmount?: string | number | null;
+  originalAmount?: string | number | null;
+  paidAt: Date;
+}
+
+function fmtMoney(amount: string | number, currency: string): string {
+  const n = typeof amount === "string" ? Number(amount) : amount;
+  if (!Number.isFinite(n)) return `${amount} ${currency}`;
+  const sym = currency === "INR" ? "₹" : currency === "USD" ? "$" : "";
+  return `${sym}${n.toFixed(2)} ${sym ? "" : currency}`.trim();
+}
+
+function fmtDate(d: Date): string {
+  return d.toLocaleString("en-IN", {
+    day: "2-digit", month: "short", year: "numeric",
+    hour: "2-digit", minute: "2-digit", hour12: true,
+  });
+}
+
+export async function sendPaymentInvoiceEmail(args: InvoiceEmailArgs): Promise<EmailResult> {
+  const transporter = await createTransporter();
+  if (!transporter) {
+    logger.warn({ toEmail: args.toEmail, invoice: args.invoiceNumber }, "SMTP not configured — skipping invoice email");
+    return { sent: false, configError: true, message: "SMTP not configured" };
+  }
+
+  const row = (label: string, value: string) => `
+    <tr>
+      <td style="padding:8px 0;color:#888;font-size:13px;">${label}</td>
+      <td style="padding:8px 0;color:#fff;font-size:13px;text-align:right;font-weight:600;">${value}</td>
+    </tr>`;
+
+  const discountRow = args.discountAmount && args.originalAmount
+    ? row("Original Amount", fmtMoney(args.originalAmount, args.currency)) +
+      row(`Coupon (${args.couponCode ?? ""})`, `− ${fmtMoney(args.discountAmount, args.currency)}`)
+    : "";
+
+  const txRow = args.transactionId
+    ? row("Transaction ID", args.transactionId)
+    : "";
+
+  const gatewayRow = args.gateway
+    ? row("Payment Method", `${args.gateway.toUpperCase()} (${args.paymentType})`)
+    : row("Payment Method", args.paymentType);
+
+  try {
+    await transporter.sendMail({
+      from: await getFromAddress(),
+      to: args.toEmail,
+      subject: `Payment Receipt — ${args.invoiceNumber} — ALPHARAPID`,
+      html: BASE_HTML(`
+        <h2 style="margin:0 0 8px;color:#fff;font-size:20px;">Payment received</h2>
+        <p style="margin:0 0 24px;color:#888;font-size:14px;">
+          Hi ${args.toName}, thank you for subscribing to <strong style="color:#fff;">${args.planName}</strong>.
+          Your subscription is now active.
+        </p>
+
+        <div style="background:#0a0a0a;border:1px solid #222;border-radius:8px;padding:16px 20px;margin-bottom:20px;">
+          <p style="margin:0 0 12px;color:#0ea5e9;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;">Invoice</p>
+          <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+            ${row("Invoice Number", args.invoiceNumber)}
+            ${row("Date", fmtDate(args.paidAt))}
+            ${row("Plan", args.planName)}
+            ${row("Duration", `${args.subscriptionDays} days`)}
+            ${gatewayRow}
+            ${txRow}
+            ${discountRow}
+            <tr><td colspan="2" style="border-top:1px solid #222;padding:0;"></td></tr>
+            <tr>
+              <td style="padding:12px 0 0;color:#fff;font-size:15px;font-weight:700;">Total Paid</td>
+              <td style="padding:12px 0 0;color:#22d3ee;font-size:16px;text-align:right;font-weight:700;">${fmtMoney(args.amount, args.currency)}</td>
+            </tr>
+          </table>
+        </div>
+
+        <div style="background:#0a0a0a;border:1px solid #222;border-radius:8px;padding:16px 20px;margin-bottom:20px;">
+          <p style="margin:0 0 6px;color:#0ea5e9;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;">Subscription</p>
+          <p style="margin:0;color:#fff;font-size:14px;">Active until <strong>${fmtDate(args.subscriptionExpiresAt)}</strong></p>
+        </div>
+
+        <p style="margin:0 0 8px;color:#888;font-size:13px;">You can now connect your Delta Exchange API keys and subscribe to strategies from your dashboard.</p>
+        <a href="${APP_URL}/dashboard" style="display:inline-block;background:#0ea5e9;color:#fff;text-decoration:none;padding:12px 28px;border-radius:8px;font-size:14px;font-weight:600;margin-top:8px;">Open Dashboard</a>
+
+        <hr style="margin:28px 0 16px;border:none;border-top:1px solid #222;">
+        <p style="margin:0;color:#555;font-size:11px;line-height:1.6;">
+          Keep this email as your receipt. For support or billing questions, reply to this email or contact us through the dashboard.
+        </p>
+      `),
+    });
+    logger.info({ toEmail: args.toEmail, invoice: args.invoiceNumber }, "Invoice email sent via SMTP");
+    return { sent: true };
+  } catch (err) {
+    logger.error({ err, toEmail: args.toEmail, invoice: args.invoiceNumber }, "Invoice email SMTP error");
+    return classifyError(err);
+  }
+}
+
 export async function testSmtpConnection(to: string): Promise<EmailResult> {
   const transporter = await createTransporter();
   if (!transporter) {

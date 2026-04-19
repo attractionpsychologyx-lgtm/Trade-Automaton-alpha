@@ -1,5 +1,7 @@
 import { eq, and, sql } from "drizzle-orm";
 import { db, paymentsTable, usersTable, couponsTable } from "@workspace/db";
+import { sendPaymentInvoiceEmail } from "../emailService";
+import { logger } from "../logger";
 
 export async function activatePayment(invoiceNumber: string, providerRef?: string): Promise<{ activated: boolean; reason?: string }> {
   // Atomic claim: only the first caller that flips pending → approved gets to apply side effects.
@@ -34,6 +36,41 @@ export async function activatePayment(invoiceNumber: string, providerRef?: strin
       .set({ usedCount: sql`${couponsTable.usedCount} + 1` })
       .where(eq(couponsTable.code, payment.couponCode));
   }
+
+  // Send invoice / receipt email. Failures here must never roll back the
+  // activation — the subscription is already live in the DB. Run async (no
+  // await) so payment webhooks return promptly.
+  void (async () => {
+    try {
+      const [user] = await db.select().from(usersTable).where(eq(usersTable.id, payment.userId));
+      if (!user?.email) {
+        logger.warn({ userId: payment.userId, invoice: invoiceNumber }, "No email on user — skipping invoice email");
+        return;
+      }
+      const result = await sendPaymentInvoiceEmail({
+        toEmail: user.email,
+        toName: user.fullName || user.email,
+        invoiceNumber: payment.invoiceNumber,
+        planName: payment.planName,
+        amount: payment.amount,
+        currency: payment.currency,
+        paymentType: payment.paymentType,
+        gateway: payment.gateway,
+        transactionId: payment.transactionId ?? providerRef ?? null,
+        subscriptionDays: payment.subscriptionDays,
+        subscriptionExpiresAt: expiresAt,
+        couponCode: payment.couponCode,
+        discountAmount: payment.discountAmount,
+        originalAmount: payment.originalAmount,
+        paidAt: new Date(),
+      });
+      if (!result.sent) {
+        logger.warn({ invoice: invoiceNumber, reason: result.message }, "Invoice email not sent");
+      }
+    } catch (err) {
+      logger.error({ err, invoice: invoiceNumber }, "Failed to send invoice email");
+    }
+  })();
 
   return { activated: true };
 }
