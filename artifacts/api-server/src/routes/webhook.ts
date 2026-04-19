@@ -55,7 +55,18 @@ function normalisePayload(body: unknown): Record<string, unknown> {
     }
   }
 
-  if (symbolRaw !== undefined) out.symbol = String(symbolRaw).trim().toUpperCase();
+  if (symbolRaw !== undefined) {
+    let s = String(symbolRaw).trim().toUpperCase();
+    // Strip TradingView exchange prefix (e.g. "DELTA:ETHUSD.P" -> "ETHUSD.P")
+    const colon = s.lastIndexOf(":");
+    if (colon !== -1) s = s.slice(colon + 1);
+    // Strip TradingView perpetual-futures suffixes that Delta does not accept:
+    //   ETHUSD.P     -> ETHUSD
+    //   ETHUSD.PERP  -> ETHUSD
+    //   ETHUSDPERP   -> ETHUSD
+    s = s.replace(/\.(P|PERP)$/i, "").replace(/PERP$/i, "");
+    out.symbol = s;
+  }
   if (quantityRaw !== undefined && out.quantity === undefined) {
     const q = Number(quantityRaw);
     if (Number.isFinite(q)) out.quantity = q;
