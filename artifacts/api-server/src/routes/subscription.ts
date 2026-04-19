@@ -1,10 +1,19 @@
 import { Router, type IRouter } from "express";
 import { eq } from "drizzle-orm";
-import { db, usersTable } from "@workspace/db";
+import { db, usersTable, plansTable } from "@workspace/db";
 import { ActivateSubscriptionBody } from "@workspace/api-zod";
 import { requireAuth } from "../middlewares/auth";
 
 const router: IRouter = Router();
+
+router.get("/plans", async (_req, res): Promise<void> => {
+  const plans = await db
+    .select()
+    .from(plansTable)
+    .where(eq(plansTable.isActive, true))
+    .orderBy(plansTable.priceMonthly);
+  res.json(plans);
+});
 
 router.get("/subscription", requireAuth, async (req, res): Promise<void> => {
   const userId = req.session.userId!;
@@ -31,17 +40,25 @@ router.post("/subscription", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
-  const { plan } = parsed.data;
+  const { plan: planSlug } = parsed.data;
+
+  const [plan] = await db
+    .select()
+    .from(plansTable)
+    .where(eq(plansTable.slug, planSlug))
+    .limit(1);
+
+  const durationDays = plan?.durationDays ?? 30;
 
   const now = new Date();
   const expiresAt = new Date(now);
-  expiresAt.setMonth(expiresAt.getMonth() + 1);
+  expiresAt.setDate(expiresAt.getDate() + durationDays);
 
   const [user] = await db
     .update(usersTable)
     .set({
       isSubscribed: true,
-      subscriptionPlan: plan,
+      subscriptionPlan: planSlug,
       subscriptionActivatedAt: now,
       subscriptionExpiresAt: expiresAt,
     })

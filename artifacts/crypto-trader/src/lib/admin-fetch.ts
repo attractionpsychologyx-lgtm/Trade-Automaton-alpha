@@ -79,6 +79,8 @@ export interface Plan {
   slug: string;
   description: string | null;
   priceMonthly: number;
+  priceInr: number;
+  durationDays: number;
   features: string[];
   maxTrades: number | null;
   isActive: boolean;
@@ -91,6 +93,8 @@ export interface PlanInput {
   slug: string;
   description?: string;
   priceMonthly: number;
+  priceInr: number;
+  durationDays: number;
   features: string[];
   maxTrades?: number | null;
   isActive?: boolean;

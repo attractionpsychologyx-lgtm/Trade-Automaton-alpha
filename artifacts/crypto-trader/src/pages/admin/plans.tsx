@@ -9,6 +9,8 @@ const emptyForm: PlanInput = {
   slug: "",
   description: "",
   priceMonthly: 0,
+  priceInr: 0,
+  durationDays: 30,
   features: [],
   maxTrades: null,
   isActive: true,
@@ -92,17 +94,43 @@ function PlanModal({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-muted-foreground mb-1">Price / month ($)</label>
+              <label className="block text-xs font-medium text-muted-foreground mb-1">Price (USD $)</label>
               <input
                 type="number"
                 min={0}
                 value={form.priceMonthly}
                 onChange={e => setForm(f => ({ ...f, priceMonthly: Number(e.target.value) }))}
                 className="w-full px-3 py-1.5 text-sm bg-background border border-input rounded focus:outline-none focus:ring-1 focus:ring-primary"
+                placeholder="50"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-muted-foreground mb-1">Max trades / month</label>
+              <label className="block text-xs font-medium text-muted-foreground mb-1">Price (INR ₹)</label>
+              <input
+                type="number"
+                min={0}
+                value={form.priceInr}
+                onChange={e => setForm(f => ({ ...f, priceInr: Number(e.target.value) }))}
+                className="w-full px-3 py-1.5 text-sm bg-background border border-input rounded focus:outline-none focus:ring-1 focus:ring-primary"
+                placeholder="4200"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-muted-foreground mb-1">Duration (days)</label>
+              <input
+                type="number"
+                min={1}
+                value={form.durationDays}
+                onChange={e => setForm(f => ({ ...f, durationDays: Number(e.target.value) }))}
+                className="w-full px-3 py-1.5 text-sm bg-background border border-input rounded focus:outline-none focus:ring-1 focus:ring-primary"
+                placeholder="30"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-muted-foreground mb-1">Max trades (optional)</label>
               <input
                 type="number"
                 min={0}
@@ -165,8 +193,8 @@ export default function AdminPlansPage() {
   const [modal, setModal] = useState<{ open: boolean; plan: Plan | null }>({ open: false, plan: null });
   const planToInput = (p: Plan): Partial<PlanInput> => ({
     name: p.name, slug: p.slug, description: p.description ?? undefined,
-    priceMonthly: p.priceMonthly, features: p.features,
-    maxTrades: p.maxTrades, isActive: p.isActive,
+    priceMonthly: p.priceMonthly, priceInr: p.priceInr, durationDays: p.durationDays,
+    features: p.features, maxTrades: p.maxTrades, isActive: p.isActive,
   });
   const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null);
   const [actionLoading, setActionLoading] = useState<number | null>(null);
@@ -269,12 +297,15 @@ export default function AdminPlansPage() {
                   <p className="text-xs text-muted-foreground mb-3">{plan.description}</p>
                 )}
 
-                <p className="text-2xl font-bold font-mono text-foreground mb-1">
+                <p className="text-2xl font-bold font-mono text-foreground mb-0.5">
                   ${plan.priceMonthly}
-                  <span className="text-sm font-normal text-muted-foreground">/mo</span>
+                  <span className="text-sm font-normal text-muted-foreground"> / {plan.durationDays} days</span>
                 </p>
+                {plan.priceInr > 0 && (
+                  <p className="text-xs text-muted-foreground mb-1">₹{plan.priceInr.toLocaleString("en-IN")}</p>
+                )}
                 {plan.maxTrades !== null && (
-                  <p className="text-xs text-muted-foreground mb-3">Up to {plan.maxTrades} trades/month</p>
+                  <p className="text-xs text-muted-foreground mb-3">Up to {plan.maxTrades} trades/period</p>
                 )}
 
                 {plan.features.length > 0 && (

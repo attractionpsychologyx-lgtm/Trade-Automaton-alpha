@@ -165,11 +165,13 @@ router.get("/admin/plans", requireAdmin, async (req, res): Promise<void> => {
 });
 
 router.post("/admin/plans", requireAdmin, async (req, res): Promise<void> => {
-  const { name, slug, description, priceMonthly, features, maxTrades, isActive } = req.body as {
+  const { name, slug, description, priceMonthly, priceInr, durationDays, features, maxTrades, isActive } = req.body as {
     name: string;
     slug: string;
     description?: string;
     priceMonthly: number;
+    priceInr?: number;
+    durationDays?: number;
     features?: string[];
     maxTrades?: number;
     isActive?: boolean;
@@ -187,6 +189,8 @@ router.post("/admin/plans", requireAdmin, async (req, res): Promise<void> => {
       slug,
       description: description || null,
       priceMonthly: priceMonthly || 0,
+      priceInr: priceInr || 0,
+      durationDays: durationDays || 30,
       features: features || [],
       maxTrades: maxTrades || null,
       isActive: isActive !== undefined ? isActive : true,
@@ -203,10 +207,12 @@ router.patch("/admin/plans/:id", requireAdmin, async (req, res): Promise<void> =
     return;
   }
 
-  const { name, description, priceMonthly, features, maxTrades, isActive } = req.body as {
+  const { name, description, priceMonthly, priceInr, durationDays, features, maxTrades, isActive } = req.body as {
     name?: string;
     description?: string;
     priceMonthly?: number;
+    priceInr?: number;
+    durationDays?: number;
     features?: string[];
     maxTrades?: number | null;
     isActive?: boolean;
@@ -216,6 +222,8 @@ router.patch("/admin/plans/:id", requireAdmin, async (req, res): Promise<void> =
   if (name !== undefined) updateData.name = name;
   if (description !== undefined) updateData.description = description;
   if (priceMonthly !== undefined) updateData.priceMonthly = priceMonthly;
+  if (priceInr !== undefined) updateData.priceInr = priceInr;
+  if (durationDays !== undefined) updateData.durationDays = durationDays;
   if (features !== undefined) updateData.features = features;
   if (maxTrades !== undefined) updateData.maxTrades = maxTrades;
   if (isActive !== undefined) updateData.isActive = isActive;

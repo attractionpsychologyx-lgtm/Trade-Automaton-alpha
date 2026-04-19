@@ -6,6 +6,8 @@ export const plansTable = pgTable("plans", {
   slug: text("slug").notNull().unique(),
   description: text("description"),
   priceMonthly: integer("price_monthly").notNull().default(0),
+  priceInr: integer("price_inr").notNull().default(0),
+  durationDays: integer("duration_days").notNull().default(30),
   features: text("features").array().notNull().default([]),
   maxTrades: integer("max_trades"),
   isActive: boolean("is_active").notNull().default(true),
