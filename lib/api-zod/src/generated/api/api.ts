@@ -380,6 +380,12 @@ export const GetStrategiesResponseItem = zod.object({
         label: zod.string().nullable(),
         maskedApiKey: zod.string(),
         exchange: zod.string(),
+        pendingEntry: zod
+          .boolean()
+          .describe(
+            'True if this subscription is waiting on a manual \"Start trading now\" because the strategy was already mid-trade when the user subscribed.',
+          ),
+        pendingReason: zod.string().nullish(),
       }),
     )
     .describe(
@@ -389,6 +395,26 @@ export const GetStrategiesResponseItem = zod.object({
   createdAt: zod.coerce.date(),
 });
 export const GetStrategiesResponse = zod.array(GetStrategiesResponseItem);
+
+/**
+ * New subscriptions to a strategy that is already mid-trade are
+flagged with `pendingEntry = true` so they don't take the OPPOSITE
+side of an exit signal. Calling this endpoint clears the flag and
+the subscription will execute the next signal it receives.
+
+ * @summary Clear the mid-trade safety gate so this subscription starts executing
+ */
+export const ActivateStrategySubscriptionParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const ActivateStrategySubscriptionBody = zod.object({
+  apiKeyId: zod.number(),
+});
+
+export const ActivateStrategySubscriptionResponse = zod.object({
+  message: zod.string(),
+});
 
 /**
  * @summary Subscribe one of the user's connected exchange accounts to a strategy

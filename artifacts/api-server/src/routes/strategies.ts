@@ -306,13 +306,15 @@ router.get("/strategies", requireAuth, async (req, res): Promise<void> => {
       .select({
         strategyId: userStrategiesTable.strategyId,
         apiKeyId: userStrategiesTable.apiKeyId,
+        pendingEntry: userStrategiesTable.pendingEntry,
+        pendingReason: userStrategiesTable.pendingReason,
       })
       .from(userStrategiesTable)
       .where(eq(userStrategiesTable.userId, userId)),
   ]);
 
   const keysById = new Map(userKeys.map(k => [k.id, k]));
-  const subsByStrategy = new Map<number, Array<{ apiKeyId: number; label: string | null; maskedApiKey: string; exchange: string }>>();
+  const subsByStrategy = new Map<number, Array<{ apiKeyId: number; label: string | null; maskedApiKey: string; exchange: string; pendingEntry: boolean; pendingReason: string | null }>>();
   for (const sub of mySubs) {
     const key = keysById.get(sub.apiKeyId);
     if (!key) continue;
@@ -322,6 +324,8 @@ router.get("/strategies", requireAuth, async (req, res): Promise<void> => {
       label: key.label,
       maskedApiKey: key.maskedApiKey,
       exchange: key.exchange,
+      pendingEntry: sub.pendingEntry,
+      pendingReason: sub.pendingReason,
     });
   }
 
@@ -368,7 +372,11 @@ router.post("/strategies/:id/subscribe", requireAuth, async (req, res): Promise<
   try {
     const result = await db.transaction(async (tx) => {
       const [strategy] = await tx
-        .select({ id: strategiesTable.id })
+        .select({
+          id: strategiesTable.id,
+          lastSignalAction: strategiesTable.lastSignalAction,
+          lastSignalAt: strategiesTable.lastSignalAt,
+        })
         .from(strategiesTable)
         .where(and(eq(strategiesTable.id, strategyId), eq(strategiesTable.isActive, true)))
         .limit(1);
@@ -384,19 +392,45 @@ router.post("/strategies/:id/subscribe", requireAuth, async (req, res): Promise<
         .limit(1);
       if (!key) throw Object.assign(new Error("bad_key"), { __status: 400 });
 
+      // Mid-trade safety gate: if the strategy has emitted a signal in the
+      // recent past, this new subscriber probably missed the entry — taking
+      // the next signal (likely an exit) would create an opposite-direction
+      // position. Mark them as `pendingEntry` and let them clear it manually
+      // from the UI when ready.
+      const STALE_AFTER_DAYS = 7;
+      const isInFlight = !!strategy.lastSignalAction
+        && !!strategy.lastSignalAt
+        && (Date.now() - strategy.lastSignalAt.getTime()) < STALE_AFTER_DAYS * 24 * 60 * 60 * 1000;
+      const pendingReason = isInFlight
+        ? `Strategy is currently mid-trade (last signal: ${strategy.lastSignalAction?.toUpperCase()}). Waiting for you to start manually.`
+        : null;
+
       // Atomic upsert: one strategy per account is enforced by the unique
       // index on apiKeyId; if the account is already subscribed (to either
       // this or another strategy) we just overwrite the strategyId and bump
       // the timestamp. xmax = 0 ⇒ this row is brand new.
       const inserted = await tx
         .insert(userStrategiesTable)
-        .values({ userId, strategyId, apiKeyId })
+        .values({
+          userId,
+          strategyId,
+          apiKeyId,
+          pendingEntry: isInFlight,
+          pendingReason,
+        })
         .onConflictDoUpdate({
           target: userStrategiesTable.apiKeyId,
-          set: { strategyId, subscribedAt: new Date() },
+          set: {
+            strategyId,
+            subscribedAt: new Date(),
+            pendingEntry: isInFlight,
+            pendingReason,
+          },
         })
         .returning({
           strategyId: userStrategiesTable.strategyId,
+          pendingEntry: userStrategiesTable.pendingEntry,
+          pendingReason: userStrategiesTable.pendingReason,
           wasInsert: sql<boolean>`xmax = 0`,
         });
 
@@ -416,6 +450,45 @@ router.post("/strategies/:id/subscribe", requireAuth, async (req, res): Promise<
     if (e.__status === 400) { res.status(400).json({ error: "That exchange account does not belong to you" }); return; }
     throw err;
   }
+});
+
+/**
+ * Clear the mid-trade safety gate for a subscription. The user is
+ * acknowledging that the strategy may already be in flight and that the
+ * NEXT signal might put them on the opposite side of where they expect.
+ * UI should show a clear warning before calling this.
+ */
+router.post("/strategies/:id/activate", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session.userId!;
+  const strategyId = parseInt(req.params.id as string, 10);
+  if (isNaN(strategyId)) {
+    res.status(400).json({ error: "Invalid strategy ID" });
+    return;
+  }
+  const body = req.body as { apiKeyId?: unknown };
+  const apiKeyId = typeof body.apiKeyId === "number"
+    ? body.apiKeyId
+    : (typeof body.apiKeyId === "string" && /^\d+$/.test(body.apiKeyId) ? Number(body.apiKeyId) : NaN);
+  if (!Number.isInteger(apiKeyId) || apiKeyId <= 0) {
+    res.status(400).json({ error: "apiKeyId is required" });
+    return;
+  }
+
+  const result = await db
+    .update(userStrategiesTable)
+    .set({ pendingEntry: false, pendingReason: null })
+    .where(and(
+      eq(userStrategiesTable.userId, userId),
+      eq(userStrategiesTable.strategyId, strategyId),
+      eq(userStrategiesTable.apiKeyId, apiKeyId),
+    ))
+    .returning({ id: userStrategiesTable.id });
+
+  if (result.length === 0) {
+    res.status(404).json({ error: "Subscription not found" });
+    return;
+  }
+  res.json({ message: "Subscription activated — next signal will execute" });
 });
 
 router.delete("/strategies/:id/unsubscribe", requireAuth, async (req, res): Promise<void> => {

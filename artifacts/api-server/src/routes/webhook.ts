@@ -34,6 +34,25 @@ function sanitizePayload(body: Record<string, unknown>): string {
  * valid sell signals get rejected by zod and never even appear in the
  * Webhook Logs UI.
  */
+/**
+ * Inspect the RAW action token (before normalisation collapses everything to
+ * buy/sell) and decide whether the strategy is opening or closing a position.
+ *
+ *   - `enter_long`, `enter_short`, `buy_to_open`, `sell_to_open`  → 'entry'
+ *   - `exit_long`, `exit_short`, `buy_to_close`, `sell_to_close`,
+ *     `close`, `tp`, `sl`, `stop`                                 → 'exit'
+ *   - Plain `buy` / `sell` / `long` / `short`                     → null (unknown)
+ *
+ * `null` means "we can't tell" — the caller treats unknown as conservative.
+ */
+function detectSignalIntent(rawAction: unknown): "entry" | "exit" | null {
+  if (rawAction === undefined || rawAction === null) return null;
+  const a = String(rawAction).trim().toLowerCase();
+  if (/exit|close|to_close|^tp$|^sl$|stop_loss|take_profit/.test(a)) return "exit";
+  if (/enter|to_open|^open$/.test(a)) return "entry";
+  return null;
+}
+
 function normalisePayload(body: unknown): Record<string, unknown> {
   if (!body || typeof body !== "object") return {};
   const src = body as Record<string, unknown>;
@@ -418,6 +437,13 @@ router.post("/webhook/tradingview/:strategySlug", async (req, res): Promise<void
     return;
   }
 
+  // Capture intent from the RAW action token before normalisation collapses
+  // it to plain buy/sell — we need this to know whether the strategy is
+  // entering or exiting a position (for the new-subscriber safety gate).
+  const rawBody = (req.body ?? {}) as Record<string, unknown>;
+  const rawActionToken = rawBody.action ?? rawBody.side ?? rawBody.direction ?? rawBody.order_action ?? rawBody.signal;
+  const signalIntent = detectSignalIntent(rawActionToken);
+
   const normalised = normalisePayload(req.body);
   const parsed = TradingViewWebhookBody.safeParse(normalised);
   if (!parsed.success) {
@@ -469,25 +495,58 @@ router.post("/webhook/tradingview/:strategySlug", async (req, res): Promise<void
   });
 
   enqueueTradeBatch(`strategy:${strategy.slug}:${webhookLog.id}`, async () => {
-    // Per-account fan-out: each (user, apiKey) pair that is explicitly
-    // subscribed to this strategy gets one order. A user with three accounts
-    // can have one, two, or three of them subscribed — only the subscribed
-    // ones fire. The join is anchored on user_strategies and pulls in the
-    // exact apiKey that owns the subscription via apiKeyId.
-    const subscribedUsers = await db
-      .select({ user: usersTable, apiKey: apiKeysTable })
-      .from(userStrategiesTable)
-      .innerJoin(apiKeysTable, eq(apiKeysTable.id, userStrategiesTable.apiKeyId))
-      .innerJoin(usersTable, eq(usersTable.id, userStrategiesTable.userId))
-      .where(
-        and(
-          eq(userStrategiesTable.strategyId, strategy.id),
-          eq(usersTable.tradingEnabled, true),
-          eq(usersTable.isSubscribed, true),
-          eq(usersTable.isBanned, false),
-          or(isNull(usersTable.subscriptionExpiresAt), gt(usersTable.subscriptionExpiresAt, sql`NOW()`)),
-        ),
-      );
+    // Mid-trade safety gate atomic step: lock the strategy row, decide the
+    // new position state, write it, and query subscribers — all in ONE
+    // transaction. The matching `FOR UPDATE` lock in `POST /strategies/:id/
+    // subscribe` prevents a new sub from being inserted with stale state
+    // between us reading the strategy and updating it. Without this lock
+    // it's possible for a subscribe to land with `pendingEntry=false` even
+    // though the strategy is mid-trade.
+    //
+    // The `subscribedUsers` query is intentionally inside the same txn so
+    // it sees the new subscription's `pendingEntry` value consistent with
+    // what was decided under the lock.
+    const subscribedUsers = await db.transaction(async (tx) => {
+      // Take the lock first.
+      await tx.execute(sql`SELECT 1 FROM strategies WHERE id = ${strategy.id} FOR UPDATE`);
+
+      // Decide whether the strategy still has an open position after this
+      // signal. Explicit "exit/close" intent → flat. Anything else
+      // (explicit entry, or unknown plain buy/sell) → in-position. Plain
+      // buy/sell is treated as in-position because we genuinely cannot
+      // distinguish "buy to open" from "buy to close" from the normalised
+      // payload — the safe default for new joiners is to assume the
+      // strategy is mid-trade.
+      const newOpen = signalIntent === "exit" ? false : true;
+
+      await tx
+        .update(strategiesTable)
+        .set({
+          lastSignalAction: action,
+          lastSignalAt: new Date(),
+          hasOpenPosition: newOpen,
+        })
+        .where(eq(strategiesTable.id, strategy.id));
+
+      // Per-account fan-out: each (user, apiKey) pair explicitly subscribed
+      // to this strategy gets one order. Pending subs are filtered out
+      // here — see the subscribe endpoint for how `pendingEntry` is set.
+      return tx
+        .select({ user: usersTable, apiKey: apiKeysTable })
+        .from(userStrategiesTable)
+        .innerJoin(apiKeysTable, eq(apiKeysTable.id, userStrategiesTable.apiKeyId))
+        .innerJoin(usersTable, eq(usersTable.id, userStrategiesTable.userId))
+        .where(
+          and(
+            eq(userStrategiesTable.strategyId, strategy.id),
+            eq(userStrategiesTable.pendingEntry, false),
+            eq(usersTable.tradingEnabled, true),
+            eq(usersTable.isSubscribed, true),
+            eq(usersTable.isBanned, false),
+            or(isNull(usersTable.subscriptionExpiresAt), gt(usersTable.subscriptionExpiresAt, sql`NOW()`)),
+          ),
+        );
+    });
 
     await executeTradesForUsers(
       subscribedUsers,

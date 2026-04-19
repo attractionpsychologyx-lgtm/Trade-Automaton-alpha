@@ -3,6 +3,7 @@ import {
   useGetStrategies,
   useSubscribeToStrategy,
   useUnsubscribeFromStrategy,
+  useActivateStrategySubscription,
   getGetStrategiesQueryKey,
 } from "@workspace/api-client-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -40,6 +41,8 @@ interface SubscribedAccount {
   label: string | null;
   maskedApiKey: string;
   exchange: string;
+  pendingEntry?: boolean;
+  pendingReason?: string | null;
 }
 interface StrategyWithAccounts {
   id: number;
@@ -83,6 +86,27 @@ export default function StrategiesPage() {
     );
   };
 
+  const activateSub = useActivateStrategySubscription();
+  const handleActivateAccount = (strategyId: number, apiKeyId: number) => {
+    const ok = window.confirm(
+      "Heads up — this strategy may already be in the middle of a trade. " +
+      "Starting now means the very next signal will execute on your account, " +
+      "and if it's an EXIT signal you'll end up with an opposite-direction position. " +
+      "It's usually safer to wait for a fresh entry. Continue anyway?"
+    );
+    if (!ok) return;
+    activateSub.mutate(
+      { id: strategyId, data: { apiKeyId } },
+      {
+        onSuccess: () => {
+          toast.success("Subscription activated — next signal will execute");
+          queryClient.invalidateQueries({ queryKey: getGetStrategiesQueryKey() });
+        },
+        onError: (err: any) => toast.error(err?.message ?? "Failed to activate"),
+      }
+    );
+  };
+
   const isSubscribed = !!subscription?.isSubscribed;
   const strategiesTyped = strategies as unknown as StrategyWithAccounts[];
 
@@ -122,7 +146,9 @@ export default function StrategiesPage() {
                 planActive={isSubscribed}
                 onSubscribe={() => handleSubscribeStrategy({ id: s.id, name: s.name })}
                 onStopAccount={(apiKeyId) => handleUnsubscribeAccount(s.id, apiKeyId)}
+                onActivateAccount={(apiKeyId) => handleActivateAccount(s.id, apiKeyId)}
                 unsubscribePending={unsubscribeFromStrategy.isPending}
+                activatePending={activateSub.isPending}
               />
             ))}
           </div>
@@ -161,13 +187,17 @@ function StrategyShowcase({
   planActive,
   onSubscribe,
   onStopAccount,
+  onActivateAccount,
   unsubscribePending,
+  activatePending,
 }: {
   strategy: StrategyWithAccounts;
   planActive: boolean;
   onSubscribe: () => void;
   onStopAccount: (apiKeyId: number) => void;
+  onActivateAccount: (apiKeyId: number) => void;
   unsubscribePending: boolean;
+  activatePending: boolean;
 }) {
   const { data: perf, isLoading: perfLoading } = useQuery<StrategyPerformanceResponse>({
     queryKey: ["strategy-performance", strategy.id],
@@ -252,26 +282,61 @@ function StrategyShowcase({
           </p>
           <div className="space-y-2">
             {accounts.map(acc => (
-              <div key={acc.apiKeyId} className="flex items-center justify-between gap-2 bg-muted/40 rounded px-3 py-2">
-                <div className="min-w-0 flex items-center gap-2">
-                  <KeyRound className="w-3.5 h-3.5 text-primary shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-foreground truncate">
-                      {acc.label || `Account ${acc.apiKeyId}`}
-                    </p>
-                    <p className="text-[11px] font-mono text-muted-foreground truncate">
-                      {acc.maskedApiKey} · {acc.exchange}
-                    </p>
+              <div key={acc.apiKeyId} className={cn(
+                "rounded px-3 py-2",
+                acc.pendingEntry
+                  ? "bg-amber-500/5 border border-amber-500/30"
+                  : "bg-muted/40",
+              )}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 flex items-center gap-2">
+                    <KeyRound className={cn(
+                      "w-3.5 h-3.5 shrink-0",
+                      acc.pendingEntry ? "text-amber-400" : "text-primary",
+                    )} />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="text-sm font-medium text-foreground truncate">
+                          {acc.label || `Account ${acc.apiKeyId}`}
+                        </p>
+                        {acc.pendingEntry && (
+                          <span className="text-[10px] font-medium text-amber-300 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded uppercase tracking-wider">
+                            Waiting
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] font-mono text-muted-foreground truncate">
+                        {acc.maskedApiKey} · {acc.exchange}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {acc.pendingEntry && (
+                      <button
+                        onClick={() => onActivateAccount(acc.apiKeyId)}
+                        disabled={activatePending}
+                        title="Start executing signals on this account now"
+                        className="text-[11px] text-amber-300 border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 rounded hover:bg-amber-500/20 transition-colors disabled:opacity-50"
+                      >
+                        Start now
+                      </button>
+                    )}
+                    <button
+                      onClick={() => onStopAccount(acc.apiKeyId)}
+                      disabled={unsubscribePending}
+                      title="Stop trading this strategy on this account"
+                      className="text-[11px] text-destructive border border-destructive/20 px-2.5 py-1 rounded hover:bg-destructive/10 transition-colors disabled:opacity-50"
+                    >
+                      Stop
+                    </button>
                   </div>
                 </div>
-                <button
-                  onClick={() => onStopAccount(acc.apiKeyId)}
-                  disabled={unsubscribePending}
-                  title="Stop trading this strategy on this account"
-                  className="text-[11px] text-destructive border border-destructive/20 px-2.5 py-1 rounded hover:bg-destructive/10 transition-colors disabled:opacity-50 shrink-0"
-                >
-                  Stop
-                </button>
+                {acc.pendingEntry && (
+                  <p className="text-[11px] text-amber-300/80 mt-2 ml-5.5 leading-snug">
+                    <AlertTriangle className="w-3 h-3 inline mr-1 -mt-0.5" />
+                    {acc.pendingReason || "This strategy is mid-trade. Signals are paused so you don't end up on the wrong side. Click \"Start now\" only when you're ready (the next signal may be an exit, which would open an opposite-direction position)."}
+                  </p>
+                )}
               </div>
             ))}
           </div>

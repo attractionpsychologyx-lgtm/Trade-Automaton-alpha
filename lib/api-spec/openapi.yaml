@@ -474,6 +474,46 @@ paths:
                 items:
                   $ref: "#/components/schemas/StrategyWithSubscription"
 
+  /strategies/{id}/activate:
+    post:
+      operationId: activateStrategySubscription
+      tags: [strategies]
+      summary: Clear the mid-trade safety gate so this subscription starts executing
+      description: |
+        New subscriptions to a strategy that is already mid-trade are
+        flagged with `pendingEntry = true` so they don't take the OPPOSITE
+        side of an exit signal. Calling this endpoint clears the flag and
+        the subscription will execute the next signal it receives.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [apiKeyId]
+              properties:
+                apiKeyId:
+                  type: integer
+      responses:
+        "200":
+          description: Subscription activated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+        "404":
+          description: Subscription not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /strategies/{id}/subscribe:
     post:
       operationId: subscribeToStrategy
@@ -1134,7 +1174,7 @@ components:
           description: Connected exchange accounts that are subscribed to this strategy
           items:
             type: object
-            required: [apiKeyId, label, maskedApiKey, exchange]
+            required: [apiKeyId, label, maskedApiKey, exchange, pendingEntry]
             properties:
               apiKeyId:
                 type: integer
@@ -1145,6 +1185,12 @@ components:
                 type: string
               exchange:
                 type: string
+              pendingEntry:
+                type: boolean
+                description: True if this subscription is waiting on a manual "Start trading now" because the strategy was already mid-trade when the user subscribed.
+              pendingReason:
+                type: string
+                nullable: true
         webhookUrl:
           type: string
         createdAt:

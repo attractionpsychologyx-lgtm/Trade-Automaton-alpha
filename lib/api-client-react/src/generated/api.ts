@@ -17,6 +17,7 @@ import type {
 } from "@tanstack/react-query";
 
 import type {
+  ActivateStrategySubscriptionBody,
   ActivateSubscriptionBody,
   ActivityItem,
   AdminStrategyCreateInput,
@@ -2021,6 +2022,100 @@ export function useGetStrategies<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * New subscriptions to a strategy that is already mid-trade are
+flagged with `pendingEntry = true` so they don't take the OPPOSITE
+side of an exit signal. Calling this endpoint clears the flag and
+the subscription will execute the next signal it receives.
+
+ * @summary Clear the mid-trade safety gate so this subscription starts executing
+ */
+export const getActivateStrategySubscriptionUrl = (id: number) => {
+  return `/api/strategies/${id}/activate`;
+};
+
+export const activateStrategySubscription = async (
+  id: number,
+  activateStrategySubscriptionBody: ActivateStrategySubscriptionBody,
+  options?: RequestInit,
+): Promise<MessageResponse> => {
+  return customFetch<MessageResponse>(getActivateStrategySubscriptionUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(activateStrategySubscriptionBody),
+  });
+};
+
+export const getActivateStrategySubscriptionMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof activateStrategySubscription>>,
+    TError,
+    { id: number; data: BodyType<ActivateStrategySubscriptionBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof activateStrategySubscription>>,
+  TError,
+  { id: number; data: BodyType<ActivateStrategySubscriptionBody> },
+  TContext
+> => {
+  const mutationKey = ["activateStrategySubscription"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof activateStrategySubscription>>,
+    { id: number; data: BodyType<ActivateStrategySubscriptionBody> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return activateStrategySubscription(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ActivateStrategySubscriptionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof activateStrategySubscription>>
+>;
+export type ActivateStrategySubscriptionMutationBody =
+  BodyType<ActivateStrategySubscriptionBody>;
+export type ActivateStrategySubscriptionMutationError =
+  ErrorType<ErrorResponse>;
+
+/**
+ * @summary Clear the mid-trade safety gate so this subscription starts executing
+ */
+export const useActivateStrategySubscription = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof activateStrategySubscription>>,
+    TError,
+    { id: number; data: BodyType<ActivateStrategySubscriptionBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof activateStrategySubscription>>,
+  TError,
+  { id: number; data: BodyType<ActivateStrategySubscriptionBody> },
+  TContext
+> => {
+  return useMutation(getActivateStrategySubscriptionMutationOptions(options));
+};
 
 /**
  * @summary Subscribe one of the user's connected exchange accounts to a strategy

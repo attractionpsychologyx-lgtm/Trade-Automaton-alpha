@@ -30,6 +30,23 @@ export const strategiesTable = pgTable("strategies", {
   overrideMaxDrawdown: numeric("override_max_drawdown", { precision: 24, scale: 8 }),
   overrideMaxDrawdownPercent: numeric("override_max_drawdown_percent", { precision: 6, scale: 2 }),
 
+  // Last signal direction emitted by this strategy (for any symbol). Used by
+  // the new-subscriber safety gate: if a strategy is "in flight" (has emitted
+  // a signal within the recent past), new subscriptions start in
+  // `pendingEntry = true` state so they don't get caught taking the OPPOSITE
+  // side of an exit signal they never entered.
+  lastSignalAction: text("last_signal_action"),         // 'buy' | 'sell' | null
+  lastSignalAt: timestamp("last_signal_at", { withTimezone: true }),
+
+  // Position state of the strategy itself, derived from the latest webhook
+  // payload. We try to detect "exit/close" intent from the raw action token
+  // (e.g. "exit_long", "buy_to_close", "sell_to_close") *before* it gets
+  // normalised to plain buy/sell. Any non-exit signal flips this to TRUE;
+  // an explicit exit signal flips it back to FALSE. This is the single
+  // source of truth for the new-subscriber safety gate — far more reliable
+  // than guessing from a time window.
+  hasOpenPosition: boolean("has_open_position").notNull().default(false),
+
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
@@ -53,6 +70,17 @@ export const userStrategiesTable = pgTable("user_strategies", {
   strategyId: integer("strategy_id").notNull().references(() => strategiesTable.id, { onDelete: "cascade" }),
   apiKeyId: integer("api_key_id").notNull().references(() => apiKeysTable.id, { onDelete: "cascade" }),
   subscribedAt: timestamp("subscribed_at", { withTimezone: true }).notNull().defaultNow(),
+
+  // ── Mid-trade safety gate ─────────────────────────────────────────────
+  // When a user subscribes to a strategy that is already "in flight"
+  // (`strategy.lastSignalAction != null`), this flag is set to TRUE so the
+  // webhook dispatcher skips them. Without this, a subscriber who joins
+  // after a BUY entry would receive the matching SELL exit and end up with
+  // an opposite-direction position they never intended.
+  // The user explicitly clears this from the UI ("Start trading now") when
+  // they're ready to take the next signal.
+  pendingEntry: boolean("pending_entry").notNull().default(false),
+  pendingReason: text("pending_reason"),
 }, table => [
   // One strategy per account (the actual business rule).
   uniqueIndex("user_strategies_api_key_unique_idx").on(table.apiKeyId),

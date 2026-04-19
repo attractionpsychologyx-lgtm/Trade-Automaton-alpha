@@ -274,6 +274,9 @@ export type StrategyWithSubscriptionSubscribedAccountsItem = {
   label: string | null;
   maskedApiKey: string;
   exchange: string;
+  /** True if this subscription is waiting on a manual "Start trading now" because the strategy was already mid-trade when the user subscribed. */
+  pendingEntry: boolean;
+  pendingReason?: string | null;
 };
 
 export interface StrategyWithSubscription {
@@ -311,6 +314,10 @@ export type GetWebhookLogsParams = {
   page?: number;
   limit?: number;
   strategyId?: number | null;
+};
+
+export type ActivateStrategySubscriptionBody = {
+  apiKeyId: number;
 };
 
 export type SubscribeToStrategyBody = {
