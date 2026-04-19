@@ -7,16 +7,34 @@ import { placeDeltaOrder } from "../lib/deltaExchange";
 import { logger } from "../lib/logger";
 import { pushNotification } from "../lib/notificationService";
 import { upsertTradeFromExecution } from "../lib/performance";
+import { enqueueTradeBatch, isTransientFailure, withRetry } from "../lib/tradeQueue";
 
 const router: IRouter = Router();
 
 const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET || process.env.SESSION_SECRET || "webhook-secret";
+
+/** Per-trade retry tuning. Kept conservative so we never hammer the exchange. */
+const TRADE_RETRY_ATTEMPTS = 3;
+const TRADE_RETRY_BASE_MS = 200;
 
 function sanitizePayload(body: Record<string, unknown>): string {
   const { secret: _secret, ...rest } = body;
   return JSON.stringify(rest);
 }
 
+/**
+ * Fan-out trade execution.
+ *
+ * - Runs every user's order in parallel via `Promise.allSettled`.
+ * - Wraps the exchange call in `withRetry` so transient network / rate-limit
+ *   failures get up to 3 attempts with exponential backoff.
+ * - Records per-trade `elapsed_ms` (webhook → order placed) so we can monitor
+ *   end-to-end latency in production logs.
+ * - Updates the parent webhook log row at the end with aggregated counts.
+ *
+ * This function is invoked from `enqueueTradeBatch` so the original webhook
+ * HTTP response is already flushed by the time we get here.
+ */
 async function executeTradesForUsers(
   activeUsers: Array<{ user: typeof usersTable.$inferSelect; apiKey: typeof apiKeysTable.$inferSelect }>,
   symbol: string,
@@ -27,12 +45,14 @@ async function executeTradesForUsers(
   webhookLogId: number,
   strategyId: number | null,
   strategyDefaultQuantity: string = "1",
-  strategyName: string | null = null
+  strategyName: string | null = null,
+  receivedAt: number = Date.now(),
 ): Promise<{ tradesExecuted: number; errors: number }> {
   let tradesExecuted = 0;
   let errors = 0;
 
   const tradePromises = activeUsers.map(async ({ user, apiKey }) => {
+    const userT0 = Date.now();
     try {
       const decryptedKey = decrypt(apiKey.encryptedApiKey);
       const decryptedSecret = decrypt(apiKey.encryptedApiSecret);
@@ -41,14 +61,30 @@ async function executeTradesForUsers(
       const multiplier = user.tradeMultiplier ?? 1;
       const tradeQuantity = userQty * multiplier;
 
-      const result = await placeDeltaOrder(
-        decryptedKey,
-        decryptedSecret,
-        symbol,
-        action as "buy" | "sell",
-        tradeQuantity,
-        price
-      );
+      const result = await withRetry(
+        () => placeDeltaOrder(decryptedKey, decryptedSecret, symbol, action as "buy" | "sell", tradeQuantity, price),
+        {
+          attempts: TRADE_RETRY_ATTEMPTS,
+          baseDelayMs: TRADE_RETRY_BASE_MS,
+          // Retry on thrown network errors AND on soft failures whose message
+          // looks transient (timeout / 5xx / rate-limit). Hard rejections
+          // (insufficient balance, bad symbol, auth) are NOT retried.
+          isRetryable: (err) => {
+            const msg = err instanceof Error ? err.message : String(err);
+            return isTransientFailure(msg);
+          },
+        },
+      ).catch((err) => {
+        // withRetry exhausted attempts — surface a soft-failure result so
+        // downstream logging / notifications continue uniformly.
+        return {
+          success: false as const,
+          message: err instanceof Error ? err.message : "Unknown error after retries",
+        };
+      });
+
+      const elapsedMs = Date.now() - userT0;
+      const totalLatencyMs = Date.now() - receivedAt;
 
       await db.insert(tradeLogsTable).values({
         userId: user.id,
@@ -61,7 +97,7 @@ async function executeTradesForUsers(
         errorMessage: result.success ? null : result.message,
         algorithm: algorithm || user.selectedAlgorithm || null,
         exchange: apiKey.exchange,
-        rawResponse: result.rawResponse || null,
+        rawResponse: ("rawResponse" in result ? result.rawResponse : null) || null,
       });
 
       const tradeStatus = result.success ? "success" : "failed";
@@ -79,7 +115,10 @@ async function executeTradesForUsers(
 
       if (result.success) {
         tradesExecuted++;
-        logger.info({ userId: user.id, symbol, action }, "Trade executed successfully");
+        logger.info(
+          { userId: user.id, symbol, action, elapsed_ms: elapsedMs, latency_ms: totalLatencyMs },
+          "Trade executed successfully",
+        );
 
         // Track round-trip trade for strategy performance metrics.
         // Failures inside this helper are logged internally and never thrown.
@@ -94,11 +133,18 @@ async function executeTradesForUsers(
         });
       } else {
         errors++;
-        logger.error({ userId: user.id, symbol, action, error: result.message }, "Trade execution failed");
+        logger.error(
+          { userId: user.id, symbol, action, elapsed_ms: elapsedMs, latency_ms: totalLatencyMs, error: result.message },
+          "Trade execution failed (after retries)",
+        );
       }
     } catch (err) {
       errors++;
-      logger.error({ err, userId: user.id }, "Unexpected error during trade execution");
+      const elapsedMs = Date.now() - userT0;
+      logger.error(
+        { err, userId: user.id, elapsed_ms: elapsedMs, latency_ms: Date.now() - receivedAt },
+        "Unexpected error during trade execution",
+      );
 
       await db.insert(tradeLogsTable).values({
         userId: user.id,
@@ -133,10 +179,26 @@ async function executeTradesForUsers(
     .set({ usersProcessed: activeUsers.length, tradesExecuted, errors })
     .where(eq(webhookLogsTable.id, webhookLogId));
 
+  logger.info(
+    {
+      webhookLogId,
+      strategyId,
+      symbol,
+      action,
+      users: activeUsers.length,
+      tradesExecuted,
+      errors,
+      total_ms: Date.now() - receivedAt,
+    },
+    "Trade batch complete",
+  );
+
   return { tradesExecuted, errors };
 }
 
 router.post("/webhook/tradingview", async (req, res): Promise<void> => {
+  const receivedAt = Date.now();
+
   const parsed = TradingViewWebhookBody.safeParse(req.body);
   if (!parsed.success) {
     req.log.warn({ errors: parsed.error.message }, "Invalid webhook payload");
@@ -168,25 +230,32 @@ router.post("/webhook/tradingview", async (req, res): Promise<void> => {
     })
     .returning();
 
-  const activeUsers = await db
-    .select({ user: usersTable, apiKey: apiKeysTable })
-    .from(usersTable)
-    .innerJoin(apiKeysTable, eq(apiKeysTable.userId, usersTable.id))
-    .where(and(eq(usersTable.tradingEnabled, true), eq(usersTable.isSubscribed, true)));
-
-  const { tradesExecuted, errors } = await executeTradesForUsers(
-    activeUsers, symbol, action, quantity, price, algorithm, webhookLog.id, null, "1", null
-  );
-
-  res.json({
+  // Acknowledge TradingView immediately — actual exchange calls happen in the
+  // background. This keeps webhook response time consistently <100ms even
+  // when fanning out to 100+ users.
+  res.status(202).json({
     received: true,
-    tradesExecuted,
-    errors,
-    message: `Webhook processed: ${tradesExecuted} trades executed for ${activeUsers.length} users`,
+    webhookLogId: webhookLog.id,
+    queued: true,
+    receivedInMs: Date.now() - receivedAt,
+    message: "Webhook accepted; trades dispatching in background",
+  });
+
+  enqueueTradeBatch(`legacy:${webhookLog.id}`, async () => {
+    const activeUsers = await db
+      .select({ user: usersTable, apiKey: apiKeysTable })
+      .from(usersTable)
+      .innerJoin(apiKeysTable, eq(apiKeysTable.userId, usersTable.id))
+      .where(and(eq(usersTable.tradingEnabled, true), eq(usersTable.isSubscribed, true)));
+
+    await executeTradesForUsers(
+      activeUsers, symbol, action, quantity, price, algorithm, webhookLog.id, null, "1", null, receivedAt,
+    );
   });
 });
 
 router.post("/webhook/tradingview/:strategySlug", async (req, res): Promise<void> => {
+  const receivedAt = Date.now();
   const { strategySlug } = req.params as { strategySlug: string };
 
   const [strategy] = await db
@@ -237,28 +306,46 @@ router.post("/webhook/tradingview/:strategySlug", async (req, res): Promise<void
     })
     .returning();
 
-  const subscribedUsers = await db
-    .select({ user: usersTable, apiKey: apiKeysTable })
-    .from(usersTable)
-    .innerJoin(apiKeysTable, eq(apiKeysTable.userId, usersTable.id))
-    .innerJoin(userStrategiesTable, eq(userStrategiesTable.userId, usersTable.id))
-    .where(
-      and(
-        eq(userStrategiesTable.strategyId, strategy.id),
-        eq(usersTable.tradingEnabled, true),
-        eq(usersTable.isSubscribed, true)
-      )
-    );
-
-  const { tradesExecuted, errors } = await executeTradesForUsers(
-    subscribedUsers, symbol, action, quantity, price, algorithm, webhookLog.id, strategy.id, strategy.defaultQuantity, strategy.name
-  );
-
-  res.json({
+  // Respond immediately — the heavy work (DB join + N exchange calls) runs
+  // on the next event-loop tick after this response is flushed.
+  res.status(202).json({
     received: true,
-    tradesExecuted,
-    errors,
-    message: `Strategy "${strategy.name}" webhook processed: ${tradesExecuted} trades executed for ${subscribedUsers.length} subscribers`,
+    webhookLogId: webhookLog.id,
+    queued: true,
+    strategy: strategy.slug,
+    receivedInMs: Date.now() - receivedAt,
+    message: `Webhook accepted for "${strategy.name}"; trades dispatching in background`,
+  });
+
+  enqueueTradeBatch(`strategy:${strategy.slug}:${webhookLog.id}`, async () => {
+    // Subscribed + trading-enabled + active-subscription, fetched as a single
+    // indexed JOIN so the active-user roster is selected in one round trip.
+    const subscribedUsers = await db
+      .select({ user: usersTable, apiKey: apiKeysTable })
+      .from(usersTable)
+      .innerJoin(apiKeysTable, eq(apiKeysTable.userId, usersTable.id))
+      .innerJoin(userStrategiesTable, eq(userStrategiesTable.userId, usersTable.id))
+      .where(
+        and(
+          eq(userStrategiesTable.strategyId, strategy.id),
+          eq(usersTable.tradingEnabled, true),
+          eq(usersTable.isSubscribed, true),
+        ),
+      );
+
+    await executeTradesForUsers(
+      subscribedUsers,
+      symbol,
+      action,
+      quantity,
+      price,
+      algorithm,
+      webhookLog.id,
+      strategy.id,
+      strategy.defaultQuantity,
+      strategy.name,
+      receivedAt,
+    );
   });
 });
 
