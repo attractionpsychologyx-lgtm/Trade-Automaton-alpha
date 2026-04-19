@@ -1,6 +1,5 @@
 import {
   useGetSubscription,
-  useActivateSubscription,
   useCancelSubscription,
   getGetSubscriptionQueryKey,
   useGetStrategies,
@@ -8,11 +7,19 @@ import {
   useUnsubscribeFromStrategy,
   getGetStrategiesQueryKey,
 } from "@workspace/api-client-react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { AppLayout } from "@/components/layout/app-layout";
-import { Check, Clock, TrendingUp, IndianRupee, DollarSign, AlertTriangle, Lock } from "lucide-react";
+import { Check, Clock, TrendingUp, IndianRupee, DollarSign, AlertTriangle, Lock, X, CreditCard } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useState } from "react";
+import { toast } from "sonner";
+import { Link } from "wouter";
+
+const GATEWAYS = [
+  { value: "bank_transfer", label: "Bank Transfer (NEFT/RTGS/IMPS)" },
+  { value: "upi", label: "UPI" },
+  { value: "cash", label: "Cash / In-Person" },
+];
 
 interface ApiPlan {
   id: number;
@@ -31,8 +38,9 @@ export default function SubscriptionPage() {
   const queryClient = useQueryClient();
   const [currency, setCurrency] = useState<"usd" | "inr">("usd");
 
+  const [payingPlan, setPayingPlan] = useState<ApiPlan | null>(null);
+
   const { data: subscription } = useGetSubscription();
-  const activateSubscription = useActivateSubscription();
   const cancelSubscription = useCancelSubscription();
   const { data: strategies = [] } = useGetStrategies();
   const subscribeToStrategy = useSubscribeToStrategy();
@@ -47,17 +55,6 @@ export default function SubscriptionPage() {
     },
     staleTime: 60_000,
   });
-
-  const handleActivate = (slug: string) => {
-    activateSubscription.mutate(
-      { data: { plan: slug as "basic" | "pro" | "enterprise" } },
-      {
-        onSuccess: () => {
-          queryClient.invalidateQueries({ queryKey: getGetSubscriptionQueryKey() });
-        },
-      }
-    );
-  };
 
   const handleCancel = () => {
     if (!confirm("Cancel your subscription? Trading will be disabled.")) return;
@@ -224,16 +221,15 @@ export default function SubscriptionPage() {
                       </div>
                     ) : (
                       <button
-                        onClick={() => handleActivate(plan.slug)}
-                        disabled={activateSubscription.isPending}
+                        onClick={() => setPayingPlan(plan)}
                         className={cn(
-                          "w-full py-2 rounded text-xs font-medium transition-colors disabled:opacity-50",
+                          "w-full py-2 rounded text-xs font-medium transition-colors",
                           isPopular
                             ? "bg-primary text-primary-foreground hover:opacity-90"
                             : "border border-border text-foreground hover:border-primary/50 hover:text-primary"
                         )}
                       >
-                        {activateSubscription.isPending ? "Activating..." : `Subscribe for ${priceDisplay}`}
+                        Subscribe for {priceDisplay}
                       </button>
                     )}
                   </div>
@@ -334,6 +330,177 @@ export default function SubscriptionPage() {
           </div>
         )}
       </div>
+      {payingPlan && (
+        <PaymentModal
+          plan={payingPlan}
+          defaultCurrency={currency}
+          onClose={() => setPayingPlan(null)}
+        />
+      )}
     </AppLayout>
+  );
+}
+
+function PaymentModal({
+  plan,
+  defaultCurrency,
+  onClose,
+}: {
+  plan: ApiPlan;
+  defaultCurrency: "usd" | "inr";
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [currency, setCurrency] = useState<"inr" | "usd">(defaultCurrency);
+  const [gateway, setGateway] = useState("bank_transfer");
+  const [transactionId, setTransactionId] = useState("");
+  const [proofNotes, setProofNotes] = useState("");
+
+  const priceLabel = currency === "inr" && plan.priceInr > 0
+    ? `₹${plan.priceInr.toLocaleString("en-IN")}`
+    : `$${plan.priceMonthly}`;
+
+  const mutation = useMutation({
+    mutationFn: async () => {
+      const res = await fetch("/api/billing/offline", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          planId: plan.id,
+          gateway,
+          transactionId: transactionId.trim() || undefined,
+          proofNotes: proofNotes.trim() || undefined,
+          currency,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({})) as { error?: string };
+        throw new Error(err.error || "Failed to submit payment");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      toast.success("Payment submitted — admin will verify and activate your plan shortly");
+      queryClient.invalidateQueries({ queryKey: ["my-payments"] });
+      queryClient.invalidateQueries({ queryKey: getGetSubscriptionQueryKey() });
+      onClose();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4" onClick={onClose}>
+      <div className="bg-card border border-border rounded-lg w-full max-w-md max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div className="px-5 py-4 border-b border-border flex items-start justify-between gap-3">
+          <div>
+            <h3 className="font-semibold text-foreground flex items-center gap-2">
+              <CreditCard className="w-4 h-4 text-primary" />
+              Complete Payment
+            </h3>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {plan.name} — {plan.durationDays} days access
+            </p>
+          </div>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-4">
+          {/* Currency */}
+          <div>
+            <label className="text-xs text-muted-foreground block mb-1.5">Pay in</label>
+            <div className="flex gap-2">
+              {(["inr", "usd"] as const).map(c => (
+                <button
+                  key={c}
+                  onClick={() => setCurrency(c)}
+                  className={cn(
+                    "flex-1 py-1.5 text-xs rounded border transition-colors flex items-center justify-center gap-1",
+                    currency === c
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-background text-foreground border-input hover:border-primary/50"
+                  )}
+                >
+                  {c === "inr" ? <><IndianRupee className="w-3 h-3" />INR</> : <><DollarSign className="w-3 h-3" />USD</>}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Amount summary */}
+          <div className="bg-primary/5 border border-primary/20 rounded p-3 flex items-center justify-between">
+            <span className="text-xs text-muted-foreground">Amount to pay</span>
+            <span className="text-xl font-bold font-mono text-primary">{priceLabel}</span>
+          </div>
+
+          {/* Payment method */}
+          <div>
+            <label className="text-xs text-muted-foreground block mb-1.5">Payment Method</label>
+            <select
+              value={gateway}
+              onChange={e => setGateway(e.target.value)}
+              className="w-full text-sm bg-background border border-input rounded px-3 py-2 text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+            >
+              {GATEWAYS.map(g => (
+                <option key={g.value} value={g.value}>{g.label}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Instructions */}
+          <div className="bg-muted/30 border border-border rounded p-3 text-xs text-muted-foreground space-y-1">
+            <p className="text-foreground font-medium">How to pay:</p>
+            <p>1. Transfer {priceLabel} via your selected method</p>
+            <p>2. Enter the transaction reference (UTR / UPI ref) below</p>
+            <p>3. Submit — admin will verify and activate your plan</p>
+            <p className="pt-1">
+              Need bank/UPI details? <Link href="/contact" className="text-primary hover:underline">Contact us</Link>
+            </p>
+          </div>
+
+          {/* Transaction ID */}
+          <div>
+            <label className="text-xs text-muted-foreground block mb-1.5">
+              Transaction / UTR Reference
+            </label>
+            <input
+              value={transactionId}
+              onChange={e => setTransactionId(e.target.value)}
+              placeholder="e.g. UTR123456789 or UPI ref"
+              className="w-full text-sm bg-background border border-input rounded px-3 py-2 text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+            />
+          </div>
+
+          {/* Notes */}
+          <div>
+            <label className="text-xs text-muted-foreground block mb-1.5">
+              Additional Notes <span className="text-muted-foreground/60">(optional)</span>
+            </label>
+            <textarea
+              value={proofNotes}
+              onChange={e => setProofNotes(e.target.value)}
+              placeholder="Any details to help admin verify your payment..."
+              rows={2}
+              className="w-full text-sm bg-background border border-input rounded px-3 py-2 text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:ring-1 focus:ring-primary"
+            />
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-border">
+          <button onClick={onClose} className="text-xs px-3 py-1.5 rounded bg-muted hover:bg-muted/80 text-foreground">
+            Cancel
+          </button>
+          <button
+            onClick={() => mutation.mutate()}
+            disabled={mutation.isPending}
+            className="text-xs px-4 py-1.5 rounded bg-primary hover:bg-primary/90 text-primary-foreground disabled:opacity-50"
+          >
+            {mutation.isPending ? "Submitting..." : "Submit Payment"}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
