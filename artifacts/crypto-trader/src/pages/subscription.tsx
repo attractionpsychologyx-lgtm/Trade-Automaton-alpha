@@ -423,6 +423,34 @@ function PaymentModal({
 
   const mutation = useMutation({
     mutationFn: async () => {
+      // Try real online checkout first
+      const checkoutRes = await fetch("/api/billing/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          planId: plan.id,
+          gateway,
+          currency,
+          couponCode: appliedCoupon?.code,
+        }),
+      });
+
+      if (checkoutRes.ok) {
+        const data = await checkoutRes.json() as { redirectUrl?: string; invoiceNumber?: string };
+        if (data.redirectUrl) {
+          return { kind: "redirect" as const, url: data.redirectUrl };
+        }
+      }
+
+      const checkoutErr = await checkoutRes.json().catch(() => ({})) as { error?: string };
+
+      // If checkout isn't supported for this gateway, fall back to manual reference flow
+      const isUnsupported = checkoutRes.status === 400 && /not yet wired up|missing API credentials/i.test(checkoutErr.error ?? "");
+      if (!isUnsupported) {
+        throw new Error(checkoutErr.error || "Failed to start payment");
+      }
+
       const res = await fetch("/api/billing/offline", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -440,9 +468,14 @@ function PaymentModal({
         const err = await res.json().catch(() => ({})) as { error?: string };
         throw new Error(err.error || "Failed to submit payment");
       }
-      return res.json();
+      return { kind: "manual" as const };
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
+      if (result.kind === "redirect") {
+        toast.info("Redirecting to payment gateway...");
+        window.location.href = result.url;
+        return;
+      }
       toast.success("Payment submitted — admin will verify and activate your plan shortly");
       queryClient.invalidateQueries({ queryKey: ["my-payments"] });
       queryClient.invalidateQueries({ queryKey: getGetSubscriptionQueryKey() });

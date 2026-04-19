@@ -13,6 +13,7 @@ import strategiesRouter from "./strategies";
 import notificationsRouter from "./notifications";
 import billingRouter from "./billing";
 import couponsRouter from "./coupons";
+import webhooksRouter from "./webhooks";
 
 const router: IRouter = Router();
 
@@ -30,5 +31,6 @@ router.use(strategiesRouter);
 router.use(notificationsRouter);
 router.use(billingRouter);
 router.use(couponsRouter);
+router.use(webhooksRouter);
 
 export default router;

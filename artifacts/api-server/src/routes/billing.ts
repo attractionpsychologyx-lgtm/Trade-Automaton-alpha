@@ -3,6 +3,8 @@ import { eq, desc, and, sql } from "drizzle-orm";
 import { db, usersTable, plansTable, paymentsTable, paymentGatewaysTable, couponsTable } from "@workspace/db";
 import { requireAuth, requireAdmin } from "../middlewares/auth";
 import { randomBytes } from "crypto";
+import { getProvider, SUPPORTED_GATEWAYS, capturePayPalOrder, activatePayment } from "../lib/payments";
+import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
 
@@ -29,7 +31,159 @@ router.get("/payment-gateways/enabled", async (_req, res): Promise<void> => {
   res.json(rows);
 });
 
-// ── User: submit offline payment ──────────────────────────────────────────────
+// ── User: create gateway checkout (real online payment) ──────────────────────
+router.post("/billing/checkout", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session.userId as number;
+  const { planId, gateway, currency, couponCode } = req.body as {
+    planId: number;
+    gateway: string;
+    currency?: string;
+    couponCode?: string;
+  };
+
+  if (!planId || !gateway) {
+    res.status(400).json({ error: "planId and gateway are required" });
+    return;
+  }
+
+  const provider = getProvider(gateway);
+  if (!provider) {
+    res.status(400).json({
+      error: `The "${gateway}" gateway is not yet wired up for online checkout. Supported gateways: ${SUPPORTED_GATEWAYS.join(", ")}.`,
+    });
+    return;
+  }
+
+  const [gatewayRow] = await db.select().from(paymentGatewaysTable).where(eq(paymentGatewaysTable.name, gateway));
+  if (!gatewayRow || !gatewayRow.enabled) {
+    res.status(400).json({ error: "Selected gateway is not enabled" });
+    return;
+  }
+  if (!gatewayRow.apiKey?.trim()) {
+    res.status(400).json({ error: "Selected gateway is missing API credentials. Ask admin to configure it." });
+    return;
+  }
+
+  const [plan] = await db.select().from(plansTable).where(eq(plansTable.id, planId));
+  if (!plan) {
+    res.status(404).json({ error: "Plan not found" });
+    return;
+  }
+
+  const cur = currency === "usd" ? "USD" : "INR";
+  const baseAmount = cur === "USD" ? Number(plan.priceMonthly) : Number(plan.priceInr);
+
+  let finalAmount = baseAmount;
+  let discountAmount = 0;
+  let appliedCode: string | null = null;
+
+  if (couponCode && couponCode.trim()) {
+    const normalized = couponCode.trim().toUpperCase();
+    const [coupon] = await db.select().from(couponsTable).where(eq(couponsTable.code, normalized));
+    if (!coupon || !coupon.isActive) { res.status(400).json({ error: "Invalid coupon code" }); return; }
+    if (coupon.expiresAt && new Date(coupon.expiresAt).getTime() < Date.now()) { res.status(400).json({ error: "Coupon has expired" }); return; }
+    if (coupon.maxUses != null && coupon.usedCount >= coupon.maxUses) { res.status(400).json({ error: "Coupon usage limit reached" }); return; }
+    if (Array.isArray(coupon.applicablePlanIds) && coupon.applicablePlanIds.length > 0 && !coupon.applicablePlanIds.includes(plan.id)) {
+      res.status(400).json({ error: "Coupon not valid for this plan" }); return;
+    }
+    if (coupon.minAmount && baseAmount < Number(coupon.minAmount)) { res.status(400).json({ error: `Minimum order amount is ${coupon.minAmount}` }); return; }
+    const value = Number(coupon.discountValue);
+    discountAmount = coupon.discountType === "percent"
+      ? Math.min(baseAmount, +(baseAmount * (value / 100)).toFixed(2))
+      : Math.min(baseAmount, value);
+    finalAmount = +(baseAmount - discountAmount).toFixed(2);
+    appliedCode = normalized;
+  }
+
+  const invoiceNumber = generateInvoiceNumber();
+
+  const [payment] = await db.insert(paymentsTable).values({
+    invoiceNumber,
+    userId,
+    planId: plan.id,
+    planName: plan.name,
+    amount: String(finalAmount),
+    originalAmount: String(baseAmount),
+    discountAmount: discountAmount > 0 ? String(discountAmount) : null,
+    couponCode: appliedCode,
+    currency: cur,
+    paymentType: "online",
+    gateway,
+    status: "pending",
+    subscriptionDays: plan.durationDays,
+  }).returning();
+
+  const proto = (req.headers["x-forwarded-proto"] as string) || req.protocol || "https";
+  const host = req.get("host") ?? "";
+  const baseUrl = `${proto}://${host}`;
+
+  try {
+    const result = await provider.createCheckout({
+      payment,
+      gateway: gatewayRow,
+      baseUrl,
+      successUrl: gateway === "paypal"
+        ? `${baseUrl}/api/billing/paypal/return?invoice=${invoiceNumber}`
+        : `${baseUrl}/billing?status=success&invoice=${invoiceNumber}`,
+      cancelUrl: `${baseUrl}/billing?status=cancel&invoice=${invoiceNumber}`,
+      webhookUrl: `${baseUrl}/api/webhooks/${gateway}`,
+    });
+
+    await db.update(paymentsTable).set({
+      meta: { providerRedirectUrl: result.redirectUrl },
+    }).where(eq(paymentsTable.id, payment.id));
+
+    res.json({ redirectUrl: result.redirectUrl, invoiceNumber });
+  } catch (err) {
+    logger.error({ err, gateway, invoiceNumber }, "Checkout creation failed");
+    await db.update(paymentsTable).set({
+      status: "rejected",
+      adminNote: `Checkout failed: ${(err as Error).message}`,
+    }).where(eq(paymentsTable.id, payment.id));
+    res.status(502).json({ error: `Could not create ${gateway} checkout: ${(err as Error).message}` });
+  }
+});
+
+// ── PayPal return URL (capture order) ────────────────────────────────────────
+router.get("/billing/paypal/return", async (req, res): Promise<void> => {
+  const queryInvoice = req.query.invoice as string | undefined;
+  const orderId = (req.query.token as string | undefined) ?? (req.query.orderID as string | undefined);
+  const [gw] = await db.select().from(paymentGatewaysTable).where(eq(paymentGatewaysTable.name, "paypal"));
+  if (!gw || !orderId) {
+    res.redirect(`/billing?status=cancel&invoice=${queryInvoice ?? ""}`);
+    return;
+  }
+  try {
+    const cap = await capturePayPalOrder(gw, orderId);
+    // Source of truth for invoice is what PayPal returned (custom_id / reference_id), not the query string.
+    const trustedInvoice = cap.invoiceNumber;
+    if (!trustedInvoice) {
+      logger.warn({ orderId, queryInvoice }, "PayPal capture missing invoice ref");
+      res.redirect(`/billing?status=cancel&invoice=${queryInvoice ?? ""}`);
+      return;
+    }
+    if (queryInvoice && queryInvoice !== trustedInvoice) {
+      logger.warn({ orderId, queryInvoice, trustedInvoice }, "PayPal invoice mismatch — using PayPal's reference");
+    }
+    // Verify the payment row belongs to PayPal before activating.
+    const [pay] = await db.select().from(paymentsTable).where(eq(paymentsTable.invoiceNumber, trustedInvoice));
+    if (!pay || pay.gateway !== "paypal") {
+      res.redirect(`/billing?status=cancel&invoice=${trustedInvoice}`);
+      return;
+    }
+    if (cap.status === "COMPLETED") {
+      await activatePayment(trustedInvoice, orderId);
+      res.redirect(`/billing?status=success&invoice=${trustedInvoice}`);
+      return;
+    }
+    res.redirect(`/billing?status=pending&invoice=${trustedInvoice}`);
+  } catch (err) {
+    logger.error({ err, queryInvoice }, "PayPal capture failed");
+    res.redirect(`/billing?status=cancel&invoice=${queryInvoice ?? ""}`);
+  }
+});
+
+// ── User: submit offline / manual payment (kept for non-online gateways) ─────
 router.post("/billing/offline", requireAuth, async (req, res): Promise<void> => {
   const userId = req.session.userId as number;
   const { planId, gateway, transactionId, proofNotes, currency, couponCode } = req.body as {

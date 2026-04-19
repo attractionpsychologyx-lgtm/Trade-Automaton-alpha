@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AppLayout } from "@/components/layout/app-layout";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import {
   Clock, CheckCircle2, XCircle, FileText, Eye, Plus, Receipt,
@@ -123,6 +124,23 @@ function InvoiceModal({ payment, onClose }: { payment: Payment; onClose: () => v
 
 export default function BillingPage() {
   const [viewInvoice, setViewInvoice] = useState<Payment | null>(null);
+  const [, navigate] = useLocation();
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const status = params.get("status");
+    const invoice = params.get("invoice");
+    if (status === "success") {
+      toast.success(invoice ? `Payment received for ${invoice}. Subscription activating...` : "Payment received!");
+      navigate("/billing", { replace: true });
+    } else if (status === "cancel") {
+      toast.error("Payment was cancelled");
+      navigate("/billing", { replace: true });
+    } else if (status === "pending") {
+      toast.info("Payment is pending confirmation from gateway");
+      navigate("/billing", { replace: true });
+    }
+  }, [navigate]);
 
   const { data: payments = [], isLoading } = useQuery<Payment[]>({
     queryKey: ["my-payments"],
