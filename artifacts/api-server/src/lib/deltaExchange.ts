@@ -300,7 +300,7 @@ async function tryPlaceOrder(
       message: `Order placed: ${action.toUpperCase()} ${size} ${symbol}`,
       rawResponse: JSON.stringify(data),
       fillPrice: Number.isFinite(fillPrice) && fillPrice! > 0 ? fillPrice : null,
-      requestedPrice: price ?? null,
+      requestedPrice: opts.limitPrice ?? null,
     };
   }
 
