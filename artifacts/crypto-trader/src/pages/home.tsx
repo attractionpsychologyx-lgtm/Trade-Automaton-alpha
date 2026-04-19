@@ -436,6 +436,12 @@ export default function HomePage() {
             </Link>
           </div>
           <p className="text-xs text-muted-foreground mt-6">No credit card required · Cancel anytime · Multiple payment options</p>
+          <p className="text-[11px] text-muted-foreground/70 mt-3 max-w-md mx-auto">
+            By signing up you agree to our <Link href="/terms" className="text-primary hover:underline">Terms</Link>,{" "}
+            <Link href="/privacy" className="text-primary hover:underline">Privacy Policy</Link>,{" "}
+            <Link href="/refund" className="text-primary hover:underline">Refund Policy</Link>, and{" "}
+            <Link href="/disclaimer" className="text-primary hover:underline">Risk Disclaimer</Link>.
+          </p>
         </div>
       </section>
     </PublicLayout>

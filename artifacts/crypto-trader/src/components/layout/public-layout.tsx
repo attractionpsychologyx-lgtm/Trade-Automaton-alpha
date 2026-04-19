@@ -98,7 +98,7 @@ function PublicFooter() {
               <span className="font-bold font-mono text-sm text-foreground">ALPHARAPID</span>
             </Link>
             <p className="text-xs text-muted-foreground leading-relaxed">
-              Automated crypto trading on Delta Exchange India. Follow pro strategies, trade automatically, grow consistently.
+              Proprietary algo trading software for every major crypto exchange. Connect your account, let our algorithms trade 24/7.
             </p>
           </div>
           {/* Platform */}
@@ -124,6 +124,10 @@ function PublicFooter() {
               {[
                 { href: "/terms", label: "Terms & Conditions" },
                 { href: "/privacy", label: "Privacy Policy" },
+                { href: "/refund", label: "Refund & Cancellation" },
+                { href: "/disclaimer", label: "Risk Disclaimer" },
+                { href: "/aml-kyc", label: "AML & KYC Policy" },
+                { href: "/cookies", label: "Cookie Policy" },
               ].map(l => (
                 <li key={l.href}>
                   <Link href={l.href} className="text-xs text-muted-foreground hover:text-foreground transition-colors">{l.label}</Link>
@@ -148,8 +152,14 @@ function PublicFooter() {
         </div>
         <div className="border-t border-white/8 pt-6 flex flex-col sm:flex-row items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground">© {new Date().getFullYear()} ALPHARAPID. All rights reserved.</p>
-          <p className="text-xs text-muted-foreground">Made for Delta Exchange India traders</p>
+          <p className="text-xs text-muted-foreground">Algo trading software · Not investment advice</p>
         </div>
+        <p className="text-[10px] text-muted-foreground/70 leading-relaxed text-center mt-4 max-w-3xl mx-auto">
+          <strong className="text-amber-400/80">Risk warning:</strong> Cryptocurrency trading involves substantial risk and may not be suitable for all investors.
+          You may lose some or all of your invested capital. ALPHARAPID provides automation software only and does not provide financial, investment, or tax advice.
+          Past performance of any algorithm is not a reliable indicator of future results. Read our{" "}
+          <Link href="/disclaimer" className="underline hover:text-foreground">full risk disclaimer</Link> before using the service.
+        </p>
       </div>
     </footer>
   );

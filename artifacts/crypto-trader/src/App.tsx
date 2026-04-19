@@ -29,6 +29,10 @@ import HomePage from "@/pages/home";
 import ContactPage from "@/pages/contact";
 import TermsPage from "@/pages/terms";
 import PrivacyPage from "@/pages/privacy";
+import RefundPage from "@/pages/refund";
+import DisclaimerPage from "@/pages/disclaimer";
+import AmlKycPage from "@/pages/aml-kyc";
+import CookiesPage from "@/pages/cookies";
 import HowToConnectPage from "@/pages/how-to-connect";
 import BlogPage, { BlogPostPage } from "@/pages/blog";
 
@@ -51,6 +55,10 @@ function Router() {
       <Route path="/contact" component={ContactPage} />
       <Route path="/terms" component={TermsPage} />
       <Route path="/privacy" component={PrivacyPage} />
+      <Route path="/refund" component={RefundPage} />
+      <Route path="/disclaimer" component={DisclaimerPage} />
+      <Route path="/aml-kyc" component={AmlKycPage} />
+      <Route path="/cookies" component={CookiesPage} />
       <Route path="/how-to-connect" component={HowToConnectPage} />
       <Route path="/blog" component={BlogPage} />
       <Route path="/blog/:slug">
