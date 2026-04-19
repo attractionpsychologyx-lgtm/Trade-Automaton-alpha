@@ -10,6 +10,7 @@ import logsRouter from "./logs";
 import dashboardRouter from "./dashboard";
 import adminRouter from "./admin";
 import strategiesRouter from "./strategies";
+import notificationsRouter from "./notifications";
 
 const router: IRouter = Router();
 
@@ -24,5 +25,6 @@ router.use(logsRouter);
 router.use(dashboardRouter);
 router.use(adminRouter);
 router.use(strategiesRouter);
+router.use(notificationsRouter);
 
 export default router;

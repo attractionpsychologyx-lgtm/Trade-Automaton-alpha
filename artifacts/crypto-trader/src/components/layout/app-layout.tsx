@@ -2,6 +2,7 @@ import { type ReactNode } from "react";
 import { Sidebar } from "./sidebar";
 import { useAuth } from "@/lib/auth-context";
 import { Redirect } from "wouter";
+import { useTradeNotifications } from "@/hooks/use-trade-notifications";
 
 interface AppLayoutProps {
   children: ReactNode;
@@ -9,6 +10,7 @@ interface AppLayoutProps {
 
 export function AppLayout({ children }: AppLayoutProps) {
   const { isAuthenticated, isLoading } = useAuth();
+  useTradeNotifications(isAuthenticated);
 
   if (isLoading) {
     return (

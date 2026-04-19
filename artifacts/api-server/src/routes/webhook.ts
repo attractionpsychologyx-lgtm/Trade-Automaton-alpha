@@ -5,6 +5,7 @@ import { TradingViewWebhookBody } from "@workspace/api-zod";
 import { decrypt } from "../lib/crypto";
 import { placeDeltaOrder } from "../lib/deltaExchange";
 import { logger } from "../lib/logger";
+import { pushNotification } from "../lib/notificationService";
 
 const router: IRouter = Router();
 
@@ -24,7 +25,8 @@ async function executeTradesForUsers(
   algorithm: string | undefined,
   webhookLogId: number,
   strategyId: number | null,
-  strategyDefaultQuantity: string = "1"
+  strategyDefaultQuantity: string = "1",
+  strategyName: string | null = null
 ): Promise<{ tradesExecuted: number; errors: number }> {
   let tradesExecuted = 0;
   let errors = 0;
@@ -58,6 +60,18 @@ async function executeTradesForUsers(
         rawResponse: result.rawResponse || null,
       });
 
+      const tradeStatus = result.success ? "success" : "failed";
+
+      pushNotification(user.id, {
+        type: "trade_executed",
+        strategyName,
+        symbol,
+        action,
+        status: tradeStatus,
+        quantity: tradeQuantity.toString(),
+        timestamp: new Date().toISOString(),
+      });
+
       if (result.success) {
         tradesExecuted++;
         logger.info({ userId: user.id, symbol, action }, "Trade executed successfully");
@@ -80,6 +94,16 @@ async function executeTradesForUsers(
         errorMessage: err instanceof Error ? err.message : "Unknown error",
         algorithm: algorithm || null,
         exchange: "delta_exchange",
+      });
+
+      pushNotification(user.id, {
+        type: "trade_executed",
+        strategyName,
+        symbol,
+        action,
+        status: "failed",
+        quantity: (quantity || 1).toString(),
+        timestamp: new Date().toISOString(),
       });
     }
   });
@@ -133,7 +157,7 @@ router.post("/webhook/tradingview", async (req, res): Promise<void> => {
     .where(and(eq(usersTable.tradingEnabled, true), eq(usersTable.isSubscribed, true)));
 
   const { tradesExecuted, errors } = await executeTradesForUsers(
-    activeUsers, symbol, action, quantity, price, algorithm, webhookLog.id, null
+    activeUsers, symbol, action, quantity, price, algorithm, webhookLog.id, null, "1", null
   );
 
   res.json({
@@ -209,7 +233,7 @@ router.post("/webhook/tradingview/:strategySlug", async (req, res): Promise<void
     );
 
   const { tradesExecuted, errors } = await executeTradesForUsers(
-    subscribedUsers, symbol, action, quantity, price, algorithm, webhookLog.id, strategy.id, strategy.defaultQuantity
+    subscribedUsers, symbol, action, quantity, price, algorithm, webhookLog.id, strategy.id, strategy.defaultQuantity, strategy.name
   );
 
   res.json({

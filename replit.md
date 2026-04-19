@@ -34,6 +34,7 @@ pnpm workspace monorepo using TypeScript. Production-grade crypto trading SaaS p
 6. **Trade Logs** — Per-user trade history with status/PnL
 7. **Webhook Logs** — Incoming webhook payload log
 8. **Dashboard** — Stats, webhook URL, recent activity feed
+9. **Real-time Trade Notifications** — SSE-based push notifications when webhooks fire; toast shown via Sonner with strategy name, symbol, action, and status
 
 ### Webhook Setup
 - URL: `https://<domain>/api/webhook/tradingview`
