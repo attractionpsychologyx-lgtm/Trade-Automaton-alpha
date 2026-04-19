@@ -11,6 +11,7 @@ import {
   Wallet,
   Mail,
   Receipt,
+  Tag,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -22,6 +23,7 @@ const navItems = [
   { href: "/admin/payments", label: "Payments", icon: Wallet },
   { href: "/admin/email", label: "Email", icon: Mail },
   { href: "/admin/billing", label: "Billing", icon: Receipt },
+  { href: "/admin/coupons", label: "Coupons", icon: Tag },
 ];
 
 function AdminSidebar() {

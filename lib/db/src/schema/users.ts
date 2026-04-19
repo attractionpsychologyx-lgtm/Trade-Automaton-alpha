@@ -71,6 +71,9 @@ export const paymentsTable = pgTable("payments", {
   proofNotes: text("proof_notes"),
   adminNote: text("admin_note"),
   subscriptionDays: integer("subscription_days").notNull().default(30),
+  couponCode: text("coupon_code"),
+  discountAmount: numeric("discount_amount", { precision: 12, scale: 2 }),
+  originalAmount: numeric("original_amount", { precision: 12, scale: 2 }),
   meta: jsonb("meta"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
@@ -78,6 +81,26 @@ export const paymentsTable = pgTable("payments", {
 
 export type Payment = typeof paymentsTable.$inferSelect;
 export type InsertPayment = typeof paymentsTable.$inferInsert;
+
+export const couponsTable = pgTable("coupons", {
+  id: serial("id").primaryKey(),
+  code: text("code").notNull().unique(),
+  description: text("description"),
+  discountType: text("discount_type").notNull().default("percent"),
+  discountValue: numeric("discount_value", { precision: 12, scale: 2 }).notNull(),
+  maxUses: integer("max_uses"),
+  usedCount: integer("used_count").notNull().default(0),
+  perUserLimit: integer("per_user_limit").notNull().default(1),
+  minAmount: numeric("min_amount", { precision: 12, scale: 2 }),
+  applicablePlanIds: jsonb("applicable_plan_ids"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+});
+
+export type Coupon = typeof couponsTable.$inferSelect;
+export type InsertCoupon = typeof couponsTable.$inferInsert;
 
 export const insertUserSchema = createInsertSchema(usersTable).omit({
   id: true,

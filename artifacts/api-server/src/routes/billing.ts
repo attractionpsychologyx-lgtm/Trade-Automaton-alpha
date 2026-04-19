@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq, desc, and, sql } from "drizzle-orm";
-import { db, usersTable, plansTable, paymentsTable, paymentGatewaysTable } from "@workspace/db";
+import { db, usersTable, plansTable, paymentsTable, paymentGatewaysTable, couponsTable } from "@workspace/db";
 import { requireAuth, requireAdmin } from "../middlewares/auth";
 import { randomBytes } from "crypto";
 
@@ -18,12 +18,13 @@ function generateInvoiceNumber(): string {
 // ── User: submit offline payment ──────────────────────────────────────────────
 router.post("/billing/offline", requireAuth, async (req, res): Promise<void> => {
   const userId = (req as any).user?.id as number;
-  const { planId, gateway, transactionId, proofNotes, currency } = req.body as {
+  const { planId, gateway, transactionId, proofNotes, currency, couponCode } = req.body as {
     planId: number;
     gateway: string;
     transactionId?: string;
     proofNotes?: string;
     currency?: string;
+    couponCode?: string;
   };
 
   if (!planId || !gateway) {
@@ -48,7 +49,58 @@ router.post("/billing/offline", requireAuth, async (req, res): Promise<void> => 
   }
 
   const cur = currency === "usd" ? "USD" : "INR";
-  const amount = cur === "USD" ? plan.priceMonthly : plan.priceInr;
+  const baseAmount = cur === "USD" ? Number(plan.priceMonthly) : Number(plan.priceInr);
+
+  let finalAmount = baseAmount;
+  let discountAmount = 0;
+  let appliedCode: string | null = null;
+
+  if (couponCode && couponCode.trim()) {
+    const normalized = couponCode.trim().toUpperCase();
+    const [coupon] = await db.select().from(couponsTable).where(eq(couponsTable.code, normalized));
+
+    if (!coupon || !coupon.isActive) {
+      res.status(400).json({ error: "Invalid coupon code" });
+      return;
+    }
+    if (coupon.expiresAt && new Date(coupon.expiresAt).getTime() < Date.now()) {
+      res.status(400).json({ error: "Coupon has expired" });
+      return;
+    }
+    if (coupon.maxUses != null && coupon.usedCount >= coupon.maxUses) {
+      res.status(400).json({ error: "Coupon usage limit reached" });
+      return;
+    }
+    if (Array.isArray(coupon.applicablePlanIds) && coupon.applicablePlanIds.length > 0) {
+      if (!coupon.applicablePlanIds.includes(plan.id)) {
+        res.status(400).json({ error: "Coupon not valid for this plan" });
+        return;
+      }
+    }
+    if (coupon.minAmount && baseAmount < Number(coupon.minAmount)) {
+      res.status(400).json({ error: `Minimum order amount is ${coupon.minAmount}` });
+      return;
+    }
+    const [userUseRow] = await db
+      .select({ c: sql<number>`count(*)::int` })
+      .from(paymentsTable)
+      .where(and(
+        eq(paymentsTable.userId, userId),
+        eq(paymentsTable.couponCode, normalized),
+        sql`${paymentsTable.status} in ('pending','approved')`,
+      ));
+    if (coupon.perUserLimit && (userUseRow?.c ?? 0) >= coupon.perUserLimit) {
+      res.status(400).json({ error: "You have already used this coupon" });
+      return;
+    }
+
+    const value = Number(coupon.discountValue);
+    discountAmount = coupon.discountType === "percent"
+      ? Math.min(baseAmount, +(baseAmount * (value / 100)).toFixed(2))
+      : Math.min(baseAmount, value);
+    finalAmount = +(baseAmount - discountAmount).toFixed(2);
+    appliedCode = normalized;
+  }
 
   const invoiceNumber = generateInvoiceNumber();
 
@@ -57,7 +109,10 @@ router.post("/billing/offline", requireAuth, async (req, res): Promise<void> => 
     userId,
     planId: plan.id,
     planName: plan.name,
-    amount: String(amount),
+    amount: String(finalAmount),
+    originalAmount: String(baseAmount),
+    discountAmount: discountAmount > 0 ? String(discountAmount) : null,
+    couponCode: appliedCode,
     currency: cur,
     paymentType: "offline",
     gateway,
@@ -165,6 +220,12 @@ router.patch("/admin/billing/:id/approve", requireAdmin, async (req, res): Promi
     subscriptionActivatedAt: new Date(),
     subscriptionExpiresAt: expiresAt,
   }).where(eq(usersTable.id, payment.userId));
+
+  if (payment.couponCode) {
+    await db.update(couponsTable)
+      .set({ usedCount: sql`${couponsTable.usedCount} + 1` })
+      .where(eq(couponsTable.code, payment.couponCode));
+  }
 
   res.json({ success: true });
 });

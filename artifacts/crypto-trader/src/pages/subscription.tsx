@@ -9,7 +9,7 @@ import {
 } from "@workspace/api-client-react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { AppLayout } from "@/components/layout/app-layout";
-import { Check, Clock, TrendingUp, IndianRupee, DollarSign, AlertTriangle, Lock, X, CreditCard } from "lucide-react";
+import { Check, Clock, TrendingUp, IndianRupee, DollarSign, AlertTriangle, Lock, X, CreditCard, Tag, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -355,10 +355,51 @@ function PaymentModal({
   const [gateway, setGateway] = useState("bank_transfer");
   const [transactionId, setTransactionId] = useState("");
   const [proofNotes, setProofNotes] = useState("");
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string;
+    discountAmount: number;
+    finalAmount: number;
+    description: string | null;
+  } | null>(null);
 
-  const priceLabel = currency === "inr" && plan.priceInr > 0
-    ? `₹${plan.priceInr.toLocaleString("en-IN")}`
-    : `$${plan.priceMonthly}`;
+  const baseAmount = currency === "inr" && plan.priceInr > 0 ? plan.priceInr : plan.priceMonthly;
+  const symbol = currency === "inr" && plan.priceInr > 0 ? "₹" : "$";
+  const baseLabel = `${symbol}${baseAmount.toLocaleString(currency === "inr" ? "en-IN" : "en-US")}`;
+  const finalAmount = appliedCoupon ? appliedCoupon.finalAmount : baseAmount;
+  const finalLabel = `${symbol}${finalAmount.toLocaleString(currency === "inr" ? "en-IN" : "en-US")}`;
+
+  const validateCoupon = useMutation({
+    mutationFn: async () => {
+      const res = await fetch("/api/coupons/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ code: couponInput.trim(), planId: plan.id, currency }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error((json as { error?: string }).error || "Invalid coupon");
+      return json as { code: string; discountAmount: number; finalAmount: number; description: string | null };
+    },
+    onSuccess: (data) => {
+      setAppliedCoupon(data);
+      toast.success(`Coupon ${data.code} applied`);
+    },
+    onError: (e: Error) => {
+      setAppliedCoupon(null);
+      toast.error(e.message);
+    },
+  });
+
+  // re-validate when currency changes
+  const handleCurrencyChange = (c: "inr" | "usd") => {
+    setCurrency(c);
+    if (appliedCoupon) {
+      setAppliedCoupon(null);
+      setCouponInput("");
+      toast.info("Re-apply coupon for new currency");
+    }
+  };
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -372,6 +413,7 @@ function PaymentModal({
           transactionId: transactionId.trim() || undefined,
           proofNotes: proofNotes.trim() || undefined,
           currency,
+          couponCode: appliedCoupon?.code,
         }),
       });
       if (!res.ok) {
@@ -415,7 +457,7 @@ function PaymentModal({
               {(["inr", "usd"] as const).map(c => (
                 <button
                   key={c}
-                  onClick={() => setCurrency(c)}
+                  onClick={() => handleCurrencyChange(c)}
                   className={cn(
                     "flex-1 py-1.5 text-xs rounded border transition-colors flex items-center justify-center gap-1",
                     currency === c
@@ -429,10 +471,69 @@ function PaymentModal({
             </div>
           </div>
 
+          {/* Coupon code */}
+          <div>
+            <label className="text-xs text-muted-foreground block mb-1.5 flex items-center gap-1">
+              <Tag className="w-3 h-3" />
+              Coupon Code <span className="text-muted-foreground/60">(optional)</span>
+            </label>
+            {appliedCoupon ? (
+              <div className="flex items-center justify-between bg-green-500/10 border border-green-500/30 rounded px-3 py-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Check className="w-3.5 h-3.5 text-green-400 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-mono font-semibold text-green-400">{appliedCoupon.code}</p>
+                    {appliedCoupon.description && (
+                      <p className="text-[10px] text-muted-foreground truncate">{appliedCoupon.description}</p>
+                    )}
+                  </div>
+                </div>
+                <button
+                  onClick={() => { setAppliedCoupon(null); setCouponInput(""); }}
+                  className="text-xs text-muted-foreground hover:text-destructive shrink-0 ml-2"
+                >
+                  Remove
+                </button>
+              </div>
+            ) : (
+              <div className="flex gap-2">
+                <input
+                  value={couponInput}
+                  onChange={e => setCouponInput(e.target.value.toUpperCase())}
+                  placeholder="Enter coupon code"
+                  className="flex-1 text-sm bg-background border border-input rounded px-3 py-2 text-foreground uppercase font-mono placeholder:text-muted-foreground placeholder:normal-case placeholder:font-sans focus:outline-none focus:ring-1 focus:ring-primary"
+                />
+                <button
+                  onClick={() => validateCoupon.mutate()}
+                  disabled={!couponInput.trim() || validateCoupon.isPending}
+                  className="text-xs px-4 rounded bg-muted hover:bg-muted/80 text-foreground disabled:opacity-50 flex items-center gap-1"
+                >
+                  {validateCoupon.isPending ? <Loader2 className="w-3 h-3 animate-spin" /> : "Apply"}
+                </button>
+              </div>
+            )}
+          </div>
+
           {/* Amount summary */}
-          <div className="bg-primary/5 border border-primary/20 rounded p-3 flex items-center justify-between">
-            <span className="text-xs text-muted-foreground">Amount to pay</span>
-            <span className="text-xl font-bold font-mono text-primary">{priceLabel}</span>
+          <div className="bg-primary/5 border border-primary/20 rounded p-3 space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-muted-foreground">Plan price</span>
+              <span className={cn("font-mono", appliedCoupon && "line-through text-muted-foreground")}>
+                {baseLabel}
+              </span>
+            </div>
+            {appliedCoupon && (
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-green-400">Discount ({appliedCoupon.code})</span>
+                <span className="font-mono text-green-400">
+                  -{symbol}{appliedCoupon.discountAmount.toLocaleString(currency === "inr" ? "en-IN" : "en-US")}
+                </span>
+              </div>
+            )}
+            <div className="flex items-center justify-between pt-1.5 border-t border-primary/20">
+              <span className="text-xs text-muted-foreground">Amount to pay</span>
+              <span className="text-xl font-bold font-mono text-primary">{finalLabel}</span>
+            </div>
           </div>
 
           {/* Payment method */}
