@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useGetDashboardSummary, useEnableTrading, useDisableTrading, getGetDashboardSummaryQueryKey, getGetTradingStatusQueryKey } from "@workspace/api-client-react";
 import { useQuery } from "@tanstack/react-query";
 import { AppLayout } from "@/components/layout/app-layout";
@@ -19,6 +20,8 @@ import {
   RefreshCw,
   ArrowUpRight,
   ArrowDownRight,
+  Mail,
+  AlertCircle,
 } from "lucide-react";
 
 interface BalanceData {
@@ -215,6 +218,62 @@ function RecentTradesTable() {
   );
 }
 
+function EmailVerificationBanner() {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState("");
+
+  if (!user || user.isEmailVerified) return null;
+
+  const handleResend = async () => {
+    setSending(true);
+    setError("");
+    try {
+      const res = await fetch("/api/auth/resend-verification", {
+        method: "POST",
+        credentials: "include",
+      });
+      const data = await res.json() as { message?: string };
+      if (res.ok) {
+        setSent(true);
+        queryClient.invalidateQueries();
+      } else {
+        setError(data.message ?? "Failed to send email");
+      }
+    } catch {
+      setError("Network error. Please try again.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="mb-5 flex items-start gap-3 px-4 py-3 bg-amber-500/10 border border-amber-500/30 rounded-lg">
+      <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+      <div className="flex-1 min-w-0">
+        <p className="text-sm font-medium text-amber-400">Verify your email address</p>
+        <p className="text-xs text-muted-foreground mt-0.5">
+          A verification link was sent to <strong className="text-foreground">{user.email}</strong>. Check your inbox and click the link to verify your account.
+        </p>
+        {error && <p className="text-xs text-destructive mt-1">{error}</p>}
+        {sent && <p className="text-xs text-green-400 mt-1">Verification email sent! Check your inbox.</p>}
+      </div>
+      {!sent && (
+        <button
+          onClick={handleResend}
+          disabled={sending}
+          className="shrink-0 flex items-center gap-1.5 text-xs px-3 py-1.5 border border-amber-500/30 text-amber-400 hover:bg-amber-500/10 rounded transition-colors disabled:opacity-50"
+        >
+          <Mail className="w-3 h-3" />
+          {sending ? "Sending..." : "Resend"}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function DashboardPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -262,6 +321,8 @@ export default function DashboardPage() {
           <h1 className="text-xl font-semibold text-foreground">Dashboard</h1>
           <p className="text-sm text-muted-foreground mt-0.5">Welcome back, {user?.name}</p>
         </div>
+
+        <EmailVerificationBanner />
 
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-5">
           <div className="lg:col-span-2">

@@ -1,10 +1,16 @@
 import { Router, type IRouter } from "express";
 import bcrypt from "bcrypt";
+import { randomBytes } from "crypto";
 import { eq } from "drizzle-orm";
 import { db, usersTable } from "@workspace/db";
 import { LoginUserBody } from "@workspace/api-zod";
+import { sendVerificationEmail } from "../lib/emailService";
 
 const router: IRouter = Router();
+
+function generateVerificationToken(): string {
+  return randomBytes(32).toString("hex");
+}
 
 router.post("/auth/register", async (req, res): Promise<void> => {
   const { name, email, password } = req.body as { name?: string; email?: string; password?: string };
@@ -26,6 +32,8 @@ router.post("/auth/register", async (req, res): Promise<void> => {
   }
 
   const passwordHash = await bcrypt.hash(password, 10);
+  const verificationToken = generateVerificationToken();
+  const verificationExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
   const [user] = await db
     .insert(usersTable)
@@ -37,8 +45,13 @@ router.post("/auth/register", async (req, res): Promise<void> => {
       isBanned: false,
       isSubscribed: false,
       tradingEnabled: false,
+      isEmailVerified: false,
+      emailVerificationToken: verificationToken,
+      emailVerificationExpiry: verificationExpiry,
     })
     .returning();
+
+  await sendVerificationEmail(user.email, user.name, verificationToken);
 
   req.session.userId = user.id;
 
@@ -51,13 +64,93 @@ router.post("/auth/register", async (req, res): Promise<void> => {
       id: user.id,
       email: user.email,
       name: user.name,
+      isEmailVerified: user.isEmailVerified,
       isSubscribed: user.isSubscribed,
       tradingEnabled: user.tradingEnabled,
       selectedAlgorithm: user.selectedAlgorithm,
       createdAt: user.createdAt,
     },
-    message: "Account created successfully",
+    message: "Account created successfully. Please check your email to verify your account.",
   });
+});
+
+router.get("/auth/verify-email", async (req, res): Promise<void> => {
+  const { token } = req.query as { token?: string };
+
+  if (!token) {
+    res.status(400).json({ error: "Missing token", message: "Verification token is required" });
+    return;
+  }
+
+  const [user] = await db
+    .select()
+    .from(usersTable)
+    .where(eq(usersTable.emailVerificationToken, token));
+
+  if (!user) {
+    res.status(400).json({ error: "Invalid token", message: "This verification link is invalid or has already been used" });
+    return;
+  }
+
+  if (user.isEmailVerified) {
+    res.json({ message: "Email already verified", alreadyVerified: true });
+    return;
+  }
+
+  if (user.emailVerificationExpiry && new Date() > user.emailVerificationExpiry) {
+    res.status(400).json({ error: "Expired token", message: "This verification link has expired. Please request a new one." });
+    return;
+  }
+
+  await db
+    .update(usersTable)
+    .set({
+      isEmailVerified: true,
+      emailVerificationToken: null,
+      emailVerificationExpiry: null,
+    })
+    .where(eq(usersTable.id, user.id));
+
+  res.json({ message: "Email verified successfully! You can now use all features.", success: true });
+});
+
+router.post("/auth/resend-verification", async (req, res): Promise<void> => {
+  if (!req.session?.userId) {
+    res.status(401).json({ error: "Unauthorized", message: "You must be logged in" });
+    return;
+  }
+
+  const [user] = await db
+    .select()
+    .from(usersTable)
+    .where(eq(usersTable.id, req.session.userId));
+
+  if (!user) {
+    res.status(404).json({ error: "Not found", message: "User not found" });
+    return;
+  }
+
+  if (user.isEmailVerified) {
+    res.json({ message: "Email is already verified" });
+    return;
+  }
+
+  const verificationToken = generateVerificationToken();
+  const verificationExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+  await db
+    .update(usersTable)
+    .set({ emailVerificationToken: verificationToken, emailVerificationExpiry: verificationExpiry })
+    .where(eq(usersTable.id, user.id));
+
+  const sent = await sendVerificationEmail(user.email, user.name, verificationToken);
+
+  if (!sent) {
+    res.status(500).json({ error: "Email failed", message: "Failed to send verification email. Please try again." });
+    return;
+  }
+
+  res.json({ message: "Verification email sent! Please check your inbox." });
 });
 
 router.post("/auth/login", async (req, res): Promise<void> => {
@@ -99,6 +192,7 @@ router.post("/auth/login", async (req, res): Promise<void> => {
       id: user.id,
       email: user.email,
       name: user.name,
+      isEmailVerified: user.isEmailVerified,
       isSubscribed: user.isSubscribed,
       tradingEnabled: user.tradingEnabled,
       selectedAlgorithm: user.selectedAlgorithm,
@@ -137,6 +231,7 @@ router.get("/auth/me", async (req, res): Promise<void> => {
     name: user.name,
     isAdmin: user.isAdmin,
     isBanned: user.isBanned,
+    isEmailVerified: user.isEmailVerified,
     isSubscribed: user.isSubscribed,
     tradingEnabled: user.tradingEnabled,
     selectedAlgorithm: user.selectedAlgorithm,

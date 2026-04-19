@@ -17,6 +17,9 @@ export const usersTable = pgTable("users", {
   selectedAlgorithm: text("selected_algorithm"),
   tradeQuantity: numeric("trade_quantity", { precision: 18, scale: 8 }).notNull().default("1"),
   tradeMultiplier: integer("trade_multiplier").notNull().default(1),
+  isEmailVerified: boolean("is_email_verified").notNull().default(false),
+  emailVerificationToken: text("email_verification_token"),
+  emailVerificationExpiry: timestamp("email_verification_expiry", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

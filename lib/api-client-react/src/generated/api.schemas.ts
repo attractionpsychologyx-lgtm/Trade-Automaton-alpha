@@ -40,6 +40,7 @@ export interface User {
   name: string;
   isAdmin: boolean;
   isBanned: boolean;
+  isEmailVerified: boolean;
   isSubscribed: boolean;
   tradingEnabled: boolean;
   selectedAlgorithm?: string | null;
