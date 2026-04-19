@@ -212,6 +212,29 @@ export async function verifyDeltaApiKey(apiKey: string, apiSecret: string): Prom
   }
 }
 
+interface PlaceOrderOpts {
+  /**
+   * Force-limit order at this price. When undefined (the common case for
+   * TradingView alerts), we always send a MARKET order regardless of whether
+   * a tracking price was passed via the alert payload. This prevents the
+   * common footgun where someone puts `"price": "{{close}}"` in their alert
+   * template and accidentally ends up placing limit orders that never fill.
+   */
+  limitPrice?: number;
+  /**
+   * Idempotency key. Delta rejects orders with a duplicate client_order_id
+   * for the same API key, so passing a stable key per signal (e.g.
+   * `webhookLogId:userId`) makes TradingView's automatic retries safe.
+   */
+  clientOrderId?: string;
+  /**
+   * When true, sends `reduce_only: true` so the order can only reduce an
+   * existing position — never accidentally flip into the opposite side.
+   * Useful for "exit" signals from TradingView strategies.
+   */
+  reduceOnly?: boolean;
+}
+
 async function tryPlaceOrder(
   baseUrl: string,
   apiKey: string,
@@ -219,21 +242,27 @@ async function tryPlaceOrder(
   symbol: string,
   action: "buy" | "sell",
   quantity: number,
-  price: number | undefined,
+  opts: PlaceOrderOpts,
 ): Promise<DeltaOrderResult & { httpStatus: number }> {
   const timestamp = Math.floor(Date.now() / 1000);
   const path = "/v2/orders";
 
   // Delta futures `size` is the number of contracts — must be a positive integer.
   const size = Math.max(1, Math.floor(quantity));
+  const isLimit = typeof opts.limitPrice === "number" && opts.limitPrice > 0;
 
-  const orderBody = {
+  const orderBody: Record<string, unknown> = {
     product_symbol: symbol,
     side: action === "buy" ? "buy" : "sell",
-    order_type: price ? "limit_order" : "market_order",
+    order_type: isLimit ? "limit_order" : "market_order",
     size,
-    ...(price ? { limit_price: price.toString() } : {}),
+    // ioc on market orders: cancel any portion that doesn't fill instantly
+    // so we never end up with a passive resting order from a "market" intent.
+    time_in_force: isLimit ? "gtc" : "ioc",
   };
+  if (isLimit) orderBody.limit_price = opts.limitPrice!.toString();
+  if (opts.clientOrderId) orderBody.client_order_id = opts.clientOrderId;
+  if (opts.reduceOnly) orderBody.reduce_only = true;
 
   const bodyStr = JSON.stringify(orderBody);
   const signature = generateSignature(apiSecret, "POST", timestamp, path, bodyStr);
@@ -296,7 +325,7 @@ export async function placeDeltaOrder(
   symbol: string,
   action: "buy" | "sell",
   quantity: number,
-  price?: number,
+  opts: PlaceOrderOpts = {},
 ): Promise<DeltaOrderResult> {
   try {
     // Try the cached region first (fast path), then the other one.
@@ -307,7 +336,20 @@ export async function placeDeltaOrder(
 
     let lastResult: (DeltaOrderResult & { httpStatus: number }) | null = null;
     for (const url of tryOrder) {
-      const r = await tryPlaceOrder(url, apiKey, apiSecret, symbol, action, quantity, price);
+      const r = await tryPlaceOrder(url, apiKey, apiSecret, symbol, action, quantity, opts);
+
+      // Idempotency hit — Delta saw this client_order_id before. That means a
+      // previous attempt already succeeded; treat as success so retries stay
+      // safe and we don't double-count failures.
+      if (!r.success && (r.message.startsWith("client_order_id_already_exists")
+        || r.message.startsWith("duplicate_client_order_id"))) {
+        logger.info({ clientOrderId: opts.clientOrderId, symbol, action }, "Idempotent duplicate suppressed");
+        return {
+          success: true,
+          message: "Order already placed (idempotent retry suppressed)",
+          rawResponse: r.rawResponse,
+        };
+      }
       if (r.success) return r;
       lastResult = r;
 

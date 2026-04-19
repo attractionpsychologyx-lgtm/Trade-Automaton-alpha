@@ -139,8 +139,26 @@ async function executeTradesForUsers(
       const multiplier = user.tradeMultiplier ?? 1;
       const tradeQuantity = userQty * multiplier;
 
+      // Idempotency key: scoped per (webhookLog, user, apiKey) so TradingView's
+      // automatic retries of the same signal can never produce duplicate orders.
+      // Different signals always get different webhookLogId values, so legitimate
+      // back-to-back trades are never blocked.
+      const clientOrderId = `wl${webhookLogId}-u${user.id}-k${apiKey.id}`;
+
       const result = await withRetry(
-        () => placeDeltaOrder(decryptedKey, decryptedSecret, symbol, action as "buy" | "sell", tradeQuantity, price),
+        () => placeDeltaOrder(
+          decryptedKey,
+          decryptedSecret,
+          symbol,
+          action as "buy" | "sell",
+          tradeQuantity,
+          {
+            // Always market unless caller explicitly passes a limit price.
+            // The `price` field from the alert is purely for tracking now —
+            // never used to construct a limit order.
+            clientOrderId,
+          },
+        ),
         {
           attempts: TRADE_RETRY_ATTEMPTS,
           baseDelayMs: TRADE_RETRY_BASE_MS,
