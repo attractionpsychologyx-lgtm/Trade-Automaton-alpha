@@ -254,6 +254,7 @@ export const getTradeLogsQueryLimitDefault = 20;
 export const GetTradeLogsQueryParams = zod.object({
   page: zod.coerce.number().default(getTradeLogsQueryPageDefault),
   limit: zod.coerce.number().default(getTradeLogsQueryLimitDefault),
+  strategyId: zod.coerce.number().nullish(),
 });
 
 export const GetTradeLogsResponse = zod.object({
@@ -287,6 +288,7 @@ export const getWebhookLogsQueryLimitDefault = 20;
 export const GetWebhookLogsQueryParams = zod.object({
   page: zod.coerce.number().default(getWebhookLogsQueryPageDefault),
   limit: zod.coerce.number().default(getWebhookLogsQueryLimitDefault),
+  strategyId: zod.coerce.number().nullish(),
 });
 
 export const GetWebhookLogsResponse = zod.object({

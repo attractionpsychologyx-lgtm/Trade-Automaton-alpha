@@ -358,6 +358,11 @@ paths:
           schema:
             type: integer
             default: 20
+        - name: strategyId
+          in: query
+          schema:
+            type: integer
+            nullable: true
       responses:
         "200":
           description: Trade logs
@@ -382,6 +387,11 @@ paths:
           schema:
             type: integer
             default: 20
+        - name: strategyId
+          in: query
+          schema:
+            type: integer
+            nullable: true
       responses:
         "200":
           description: Webhook logs

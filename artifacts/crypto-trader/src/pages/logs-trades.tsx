@@ -6,25 +6,52 @@ import { ChevronLeft, ChevronRight, TrendingUp, TrendingDown } from "lucide-reac
 
 export default function TradeLogsPage() {
   const [page, setPage] = useState(1);
+  const [strategyId, setStrategyId] = useState<number | undefined>(undefined);
   const limit = 20;
 
+  const params = { page, limit, ...(strategyId != null ? { strategyId } : {}) };
+
   const { data, isLoading } = useGetTradeLogs(
-    { page, limit },
-    { query: { queryKey: getGetTradeLogsQueryKey({ page, limit }) } }
+    params,
+    { query: { queryKey: getGetTradeLogsQueryKey(params) } }
   );
   const { data: strategies = [] } = useGetStrategies();
 
   const strategyMap = Object.fromEntries(strategies.map(s => [s.id, s.name]));
   const totalPages = data ? Math.ceil(data.total / limit) : 1;
 
+  function handleStrategyChange(e: React.ChangeEvent<HTMLSelectElement>) {
+    const val = e.target.value;
+    setStrategyId(val === "" ? undefined : Number(val));
+    setPage(1);
+  }
+
   return (
     <AppLayout>
       <div className="p-6">
-        <div className="mb-6">
-          <h1 className="text-xl font-semibold text-foreground">Trade Logs</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            {data ? `${data.total} total trades` : "Loading..."}
-          </p>
+        <div className="mb-6 flex items-start justify-between gap-4 flex-wrap">
+          <div>
+            <h1 className="text-xl font-semibold text-foreground">Trade Logs</h1>
+            <p className="text-sm text-muted-foreground mt-0.5">
+              {data ? `${data.total} total trades` : "Loading..."}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <label htmlFor="strategy-filter" className="text-xs text-muted-foreground whitespace-nowrap">
+              Filter by strategy
+            </label>
+            <select
+              id="strategy-filter"
+              value={strategyId ?? ""}
+              onChange={handleStrategyChange}
+              className="text-xs bg-card border border-border rounded px-2 py-1.5 text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+            >
+              <option value="">All strategies</option>
+              {strategies.map(s => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
+          </div>
         </div>
 
         <div className="bg-card border border-border rounded-lg overflow-hidden">

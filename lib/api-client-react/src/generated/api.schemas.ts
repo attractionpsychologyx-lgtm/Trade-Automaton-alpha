@@ -276,9 +276,11 @@ export interface StrategyWithSubscription {
 export type GetTradeLogsParams = {
   page?: number;
   limit?: number;
+  strategyId?: number | null;
 };
 
 export type GetWebhookLogsParams = {
   page?: number;
   limit?: number;
+  strategyId?: number | null;
 };

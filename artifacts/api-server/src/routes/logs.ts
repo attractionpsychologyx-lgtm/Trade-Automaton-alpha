@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { eq, count, desc } from "drizzle-orm";
+import { eq, count, desc, and } from "drizzle-orm";
 import { db, tradeLogsTable, webhookLogsTable } from "@workspace/db";
 import { requireAuth } from "../middlewares/auth";
 import { GetTradeLogsQueryParams, GetWebhookLogsQueryParams } from "@workspace/api-zod";
@@ -12,17 +12,22 @@ router.get("/logs/trades", requireAuth, async (req, res): Promise<void> => {
   const parsed = GetTradeLogsQueryParams.safeParse(req.query);
   const page = parsed.success ? (parsed.data.page || 1) : 1;
   const limit = parsed.success ? (parsed.data.limit || 20) : 20;
+  const strategyId = parsed.success ? parsed.data.strategyId : undefined;
   const offset = (page - 1) * limit;
+
+  const whereClause = strategyId != null
+    ? and(eq(tradeLogsTable.userId, userId), eq(tradeLogsTable.strategyId, strategyId))
+    : eq(tradeLogsTable.userId, userId);
 
   const [totalResult] = await db
     .select({ count: count() })
     .from(tradeLogsTable)
-    .where(eq(tradeLogsTable.userId, userId));
+    .where(whereClause);
 
   const trades = await db
     .select()
     .from(tradeLogsTable)
-    .where(eq(tradeLogsTable.userId, userId))
+    .where(whereClause)
     .orderBy(desc(tradeLogsTable.createdAt))
     .limit(limit)
     .offset(offset);
@@ -52,15 +57,22 @@ router.get("/logs/webhooks", requireAuth, async (req, res): Promise<void> => {
   const parsed = GetWebhookLogsQueryParams.safeParse(req.query);
   const page = parsed.success ? (parsed.data.page || 1) : 1;
   const limit = parsed.success ? (parsed.data.limit || 20) : 20;
+  const strategyId = parsed.success ? parsed.data.strategyId : undefined;
   const offset = (page - 1) * limit;
+
+  const whereClause = strategyId != null
+    ? eq(webhookLogsTable.strategyId, strategyId)
+    : undefined;
 
   const [totalResult] = await db
     .select({ count: count() })
-    .from(webhookLogsTable);
+    .from(webhookLogsTable)
+    .where(whereClause);
 
   const webhooks = await db
     .select()
     .from(webhookLogsTable)
+    .where(whereClause)
     .orderBy(desc(webhookLogsTable.createdAt))
     .limit(limit)
     .offset(offset);
