@@ -293,6 +293,12 @@ export interface StrategyWithSubscription {
   /** Connected exchange accounts that are subscribed to this strategy */
   subscribedAccounts: StrategyWithSubscriptionSubscribedAccountsItem[];
   webhookUrl: string;
+  /** True if the strategy currently believes it has an open position (last non-exit signal was not closed). Drives the new-subscriber safety gate. */
+  hasOpenPosition: boolean;
+  /** If set, the server force-flats every subscribed account when a position has been open this many minutes without an explicit exit signal. */
+  maxTradeDurationMinutes?: number | null;
+  lastSignalAction?: string | null;
+  lastSignalAt?: string | null;
   createdAt: string;
 }
 

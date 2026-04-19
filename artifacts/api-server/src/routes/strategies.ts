@@ -151,6 +151,33 @@ function applyOverrideFields(
   }
 }
 
+/**
+ * Accepts undefined (= field omitted, leave alone), null/"" (= clear),
+ * a positive integer, or a string that parses to one. Returns:
+ *   - undefined   ⇒ caller should skip the field
+ *   - null        ⇒ caller should set the column NULL
+ *   - number      ⇒ caller should write that number
+ *   - Error       ⇒ caller should return 400 with the message
+ */
+function parseOptionalPositiveInt(raw: unknown, fieldName: string): number | null | undefined | Error {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === "") return null;
+  // Strict: only accept a real number or a numeric string. Reject booleans
+  // (Number(true) === 1), arrays (Number([5]) === 5), objects, etc.
+  let n: number;
+  if (typeof raw === "number") {
+    n = raw;
+  } else if (typeof raw === "string" && /^-?\d+$/.test(raw.trim())) {
+    n = parseInt(raw.trim(), 10);
+  } else {
+    return new Error(`${fieldName} must be a positive integer or null`);
+  }
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n <= 0) {
+    return new Error(`${fieldName} must be a positive integer or null`);
+  }
+  return n;
+}
+
 router.post("/admin/strategies", requireAdmin, async (req, res): Promise<void> => {
   const body = req.body as Record<string, unknown>;
   const name = body.name as string | undefined;
@@ -160,6 +187,11 @@ router.post("/admin/strategies", requireAdmin, async (req, res): Promise<void> =
   const timeframe = body.timeframe as string | undefined;
   const defaultQuantity = body.defaultQuantity as string | undefined;
   const isActive = body.isActive as boolean | undefined;
+  const maxTradeDurationMinutes = parseOptionalPositiveInt(body.maxTradeDurationMinutes, "maxTradeDurationMinutes");
+  if (maxTradeDurationMinutes instanceof Error) {
+    res.status(400).json({ error: maxTradeDurationMinutes.message });
+    return;
+  }
 
   if (!name || !slug) {
     res.status(400).json({ error: "name and slug are required" });
@@ -182,6 +214,7 @@ router.post("/admin/strategies", requireAdmin, async (req, res): Promise<void> =
     defaultQuantity: defaultQuantity || "1",
     webhookSecret,
     isActive: isActive !== undefined ? isActive : true,
+    maxTradeDurationMinutes: maxTradeDurationMinutes ?? null,
   };
   try {
     applyOverrideFields(body, insertData);
@@ -210,6 +243,11 @@ router.patch("/admin/strategies/:id", requireAdmin, async (req, res): Promise<vo
   const timeframe = body.timeframe as string | undefined;
   const defaultQuantity = body.defaultQuantity as string | undefined;
   const isActive = body.isActive as boolean | undefined;
+  const maxTradeDurationMinutes = parseOptionalPositiveInt(body.maxTradeDurationMinutes, "maxTradeDurationMinutes");
+  if (maxTradeDurationMinutes instanceof Error) {
+    res.status(400).json({ error: maxTradeDurationMinutes.message });
+    return;
+  }
 
   if (slug !== undefined && !isValidSlug(slug)) {
     res.status(400).json({ error: "slug must contain only lowercase letters, numbers, and hyphens" });
@@ -224,6 +262,7 @@ router.patch("/admin/strategies/:id", requireAdmin, async (req, res): Promise<vo
   if (timeframe !== undefined) updateData.timeframe = timeframe;
   if (defaultQuantity !== undefined) updateData.defaultQuantity = defaultQuantity;
   if (isActive !== undefined) updateData.isActive = isActive;
+  if (maxTradeDurationMinutes !== undefined) updateData.maxTradeDurationMinutes = maxTradeDurationMinutes;
   try {
     applyOverrideFields(body, updateData);
   } catch (err) {
@@ -343,6 +382,10 @@ router.get("/strategies", requireAuth, async (req, res): Promise<void> => {
       isSubscribed: accounts.length > 0,
       subscribedAccounts: accounts,
       webhookUrl: `/api/webhook/tradingview/${s.slug}`,
+      hasOpenPosition: s.hasOpenPosition,
+      maxTradeDurationMinutes: s.maxTradeDurationMinutes,
+      lastSignalAction: s.lastSignalAction,
+      lastSignalAt: s.lastSignalAt,
       createdAt: s.createdAt,
     };
   });
@@ -371,14 +414,21 @@ router.post("/strategies/:id/subscribe", requireAuth, async (req, res): Promise<
   // calls for the same account can't race against each other.
   try {
     const result = await db.transaction(async (tx) => {
+      // FOR UPDATE locks the strategy row so a concurrent webhook dispatcher
+      // (which also takes this lock before deciding hasOpenPosition) can't
+      // race us into seeing a stale "flat" state. Without this lock a new
+      // sub could insert with pendingEntry=false at the exact moment the
+      // strategy is mid-trade.
       const [strategy] = await tx
         .select({
           id: strategiesTable.id,
           lastSignalAction: strategiesTable.lastSignalAction,
           lastSignalAt: strategiesTable.lastSignalAt,
+          hasOpenPosition: strategiesTable.hasOpenPosition,
         })
         .from(strategiesTable)
         .where(and(eq(strategiesTable.id, strategyId), eq(strategiesTable.isActive, true)))
+        .for("update")
         .limit(1);
       if (!strategy) throw Object.assign(new Error("not_found"), { __status: 404 });
 
@@ -392,17 +442,21 @@ router.post("/strategies/:id/subscribe", requireAuth, async (req, res): Promise<
         .limit(1);
       if (!key) throw Object.assign(new Error("bad_key"), { __status: 400 });
 
-      // Mid-trade safety gate: if the strategy has emitted a signal in the
-      // recent past, this new subscriber probably missed the entry — taking
-      // the next signal (likely an exit) would create an opposite-direction
-      // position. Mark them as `pendingEntry` and let them clear it manually
-      // from the UI when ready.
+      // Mid-trade safety gate: if the strategy currently has an open
+      // position, this new subscriber missed the entry — taking the next
+      // signal (likely an exit) would create an opposite-direction
+      // position. Mark them as `pendingEntry` and let them clear it
+      // manually from the UI when ready.
+      //
+      // We additionally require a recent signal (≤7 days) so a strategy
+      // that's been silent for weeks doesn't keep new subs locked out
+      // forever after a server restart or stuck open-position flag.
       const STALE_AFTER_DAYS = 7;
-      const isInFlight = !!strategy.lastSignalAction
-        && !!strategy.lastSignalAt
+      const recentlyActive = !!strategy.lastSignalAt
         && (Date.now() - strategy.lastSignalAt.getTime()) < STALE_AFTER_DAYS * 24 * 60 * 60 * 1000;
+      const isInFlight = strategy.hasOpenPosition && recentlyActive;
       const pendingReason = isInFlight
-        ? `Strategy is currently mid-trade (last signal: ${strategy.lastSignalAction?.toUpperCase()}). Waiting for you to start manually.`
+        ? `Strategy is currently mid-trade (last signal: ${strategy.lastSignalAction?.toUpperCase() ?? "unknown"}). Waiting for the next entry — or click "Start now" to take the next signal as-is.`
         : null;
 
       // Atomic upsert: one strategy per account is enforced by the unique

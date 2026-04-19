@@ -35,6 +35,9 @@ pnpm workspace monorepo using TypeScript. Production-grade crypto trading SaaS p
 7. **Webhook Logs** — Incoming webhook payload log
 8. **Dashboard** — Stats, webhook URL, recent activity feed
 9. **Real-time Trade Notifications** — SSE-based push notifications when webhooks fire; toast shown via Sonner with strategy name, symbol, action, and status
+10. **Mid-trade Safety Gate** — When a user subscribes to a strategy that already has an open position, the subscription is flagged `pendingEntry=true` and skipped by the webhook dispatcher. User clicks "Start now" in the UI (with warning) to clear the flag. Subscribe and webhook serialize on `strategies` row `FOR UPDATE` to avoid races.
+11. **Entry/Exit Detection** — Raw webhook action token is inspected before normalisation: tokens matching `exit/close/to_close/tp/sl/stop_loss/take_profit` → `exit` intent; tokens matching `enter/to_open/open` → `entry`. Plain `buy`/`sell` is unknown. Exit signals are dispatched to the exchange with `reduce_only=true` so they can never accidentally open an opposite-side position. Strategies expose `hasOpenPosition` for the UI.
+12. **Max-trade-duration Watchdog** — Per-strategy admin field `maxTradeDurationMinutes` (nullable). A periodic 60s tick scans for strategies with `hasOpenPosition=true` AND `lastSignalAt` older than the limit, then force-flats every subscribed account with reduce-only opposite-direction orders, logs a synthetic webhook entry, and notifies users. Filter intentionally ignores subscription expiry — users still get exits even if their plan lapsed mid-trade. Known gap: server crash between `hasOpenPosition=false` commit and per-account dispatch can leave exchange positions open (acknowledged tech debt; needs durable outbox).
 
 ### Webhook Setup
 - URL: `https://<domain>/api/webhook/tradingview`

@@ -392,6 +392,19 @@ export const GetStrategiesResponseItem = zod.object({
       "Connected exchange accounts that are subscribed to this strategy",
     ),
   webhookUrl: zod.string(),
+  hasOpenPosition: zod
+    .boolean()
+    .describe(
+      "True if the strategy currently believes it has an open position (last non-exit signal was not closed). Drives the new-subscriber safety gate.",
+    ),
+  maxTradeDurationMinutes: zod
+    .number()
+    .nullish()
+    .describe(
+      "If set, the server force-flats every subscribed account when a position has been open this many minutes without an explicit exit signal.",
+    ),
+  lastSignalAction: zod.string().nullish(),
+  lastSignalAt: zod.coerce.date().nullish(),
   createdAt: zod.coerce.date(),
 });
 export const GetStrategiesResponse = zod.array(GetStrategiesResponseItem);

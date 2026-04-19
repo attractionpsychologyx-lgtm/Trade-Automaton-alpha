@@ -10,6 +10,9 @@ export interface TradeNotification {
   quantity: string;
   timestamp: string;
   strategyId?: number | null;
+  /** True when this trade was issued by the max-trade-duration watchdog
+   * (auto-flat) rather than a real TradingView signal. UI can badge it. */
+  watchdog?: boolean;
 }
 
 const connections = new Map<number, Set<Response>>();

@@ -47,6 +47,13 @@ export const strategiesTable = pgTable("strategies", {
   // than guessing from a time window.
   hasOpenPosition: boolean("has_open_position").notNull().default(false),
 
+  // Safety watchdog: if a strategy has been "in position" for longer than
+  // this many minutes without an explicit exit signal, the server will
+  // automatically force-flat all subscribed accounts (sending a reduce-only
+  // opposite-direction order). NULL disables the watchdog for this
+  // strategy. The value is set per-strategy by an admin.
+  maxTradeDurationMinutes: integer("max_trade_duration_minutes"),
+
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

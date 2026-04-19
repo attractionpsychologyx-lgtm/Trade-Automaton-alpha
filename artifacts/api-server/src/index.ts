@@ -4,6 +4,7 @@ setDefaultResultOrder("ipv4first");
 import app from "./app";
 import { logger } from "./lib/logger";
 import { bootstrapDefaultStrategy } from "./routes/strategies";
+import { startMaxTradeDurationWatchdog } from "./lib/maxTradeDurationWatchdog";
 
 const rawPort = process.env["PORT"];
 
@@ -33,4 +34,11 @@ app.listen(port, async (err) => {
   } catch (bootstrapErr) {
     logger.warn({ err: bootstrapErr }, "Failed to bootstrap default strategy");
   }
+
+  // Periodic safety net: any strategy that's been "in position" longer
+  // than its admin-configured maxTradeDurationMinutes gets force-flatted
+  // (reduce-only close) on every account that subscribes to it. Protects
+  // against missed exit webhooks (TradingView outage, server downtime,
+  // misconfigured alerts, etc.).
+  startMaxTradeDurationWatchdog();
 });

@@ -155,6 +155,10 @@ async function executeTradesForUsers(
   strategyDefaultQuantity: string = "1",
   strategyName: string | null = null,
   receivedAt: number = Date.now(),
+  /** When true, sends `reduce_only` to the exchange so the order can ONLY
+   * close existing positions and never accidentally open a new one. Used by
+   * the max-trade-duration watchdog when force-flatting stale trades. */
+  reduceOnly: boolean = false,
 ): Promise<{ tradesExecuted: number; errors: number }> {
   let tradesExecuted = 0;
   let errors = 0;
@@ -187,6 +191,7 @@ async function executeTradesForUsers(
             // The `price` field from the alert is purely for tracking now —
             // never used to construct a limit order.
             clientOrderId,
+            reduceOnly,
           },
         ),
         {
@@ -548,6 +553,12 @@ router.post("/webhook/tradingview/:strategySlug", async (req, res): Promise<void
         );
     });
 
+    // For explicit exit signals we send reduce_only so the order can only
+    // CLOSE an existing position. This protects against two bad scenarios:
+    //   1. The watchdog auto-flatted just before us — without reduce_only
+    //      our follow-up close would open an opposite-side position.
+    //   2. The user closed manually on the exchange — same problem.
+    // Plain buy/sell signals (intent unknown) keep the existing behaviour.
     await executeTradesForUsers(
       subscribedUsers,
       symbol,
@@ -560,6 +571,7 @@ router.post("/webhook/tradingview/:strategySlug", async (req, res): Promise<void
       strategy.defaultQuantity,
       strategy.name,
       receivedAt,
+      signalIntent === "exit",
     );
   });
 });
