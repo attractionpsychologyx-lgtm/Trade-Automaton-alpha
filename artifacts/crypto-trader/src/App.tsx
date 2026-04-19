@@ -29,7 +29,7 @@ import ContactPage from "@/pages/contact";
 import TermsPage from "@/pages/terms";
 import PrivacyPage from "@/pages/privacy";
 import HowToConnectPage from "@/pages/how-to-connect";
-import BlogPage from "@/pages/blog";
+import BlogPage, { BlogPostPage } from "@/pages/blog";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -52,6 +52,9 @@ function Router() {
       <Route path="/privacy" component={PrivacyPage} />
       <Route path="/how-to-connect" component={HowToConnectPage} />
       <Route path="/blog" component={BlogPage} />
+      <Route path="/blog/:slug">
+        {(params) => <BlogPostPage slug={params.slug} />}
+      </Route>
       <Route path="/login" component={LoginPage} />
       <Route path="/register" component={RegisterPage} />
       <Route path="/verify-email" component={VerifyEmailPage} />
