@@ -165,6 +165,9 @@ export default function StrategyPerformancePage() {
             {s?.strategy?.tradingPair ? `${s.strategy.tradingPair} · ` : ""}
             Showing your account's history. PnL is computed on closed round-trip trades.
           </p>
+          <p className="text-[10px] text-muted-foreground/80 mt-2 italic leading-relaxed">
+            Performance figures shown above do not include trading fees, funding charges or slippage incurred on the exchange. Past performance is for reference only and is not a guarantee of future results.
+          </p>
         </div>
 
         {/* Summary cards */}
