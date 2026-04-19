@@ -1,8 +1,9 @@
 import { Router, type IRouter } from "express";
-import { eq, count, and } from "drizzle-orm";
+import { eq, count, and, desc } from "drizzle-orm";
 import { db, usersTable, apiKeysTable, tradeLogsTable, webhookLogsTable } from "@workspace/db";
 import { requireAuth } from "../middlewares/auth";
-import { desc } from "drizzle-orm";
+import { decrypt } from "../lib/crypto";
+import { verifyDeltaApiKey } from "../lib/deltaExchange";
 
 const router: IRouter = Router();
 
@@ -89,6 +90,55 @@ router.get("/dashboard/recent-activity", requireAuth, async (req, res): Promise<
     .slice(0, 10);
 
   res.json(activity);
+});
+
+router.get("/dashboard/balance", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session.userId!;
+
+  const [apiKey] = await db
+    .select()
+    .from(apiKeysTable)
+    .where(eq(apiKeysTable.userId, userId));
+
+  if (!apiKey) {
+    res.json({ hasApiKey: false, balance: null, message: "No API keys connected" });
+    return;
+  }
+
+  try {
+    const decryptedKey = decrypt(apiKey.encryptedApiKey);
+    const decryptedSecret = decrypt(apiKey.encryptedApiSecret);
+    const result = await verifyDeltaApiKey(decryptedKey, decryptedSecret);
+    res.json({
+      hasApiKey: true,
+      balance: result.success ? result.balance ?? null : null,
+      message: result.success ? null : result.message,
+    });
+  } catch {
+    res.json({ hasApiKey: true, balance: null, message: "Failed to fetch balance" });
+  }
+});
+
+router.get("/dashboard/recent-trades", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session.userId!;
+
+  const trades = await db
+    .select()
+    .from(tradeLogsTable)
+    .where(eq(tradeLogsTable.userId, userId))
+    .orderBy(desc(tradeLogsTable.createdAt))
+    .limit(5);
+
+  res.json(trades.map(t => ({
+    id: t.id,
+    symbol: t.symbol,
+    action: t.action,
+    quantity: t.quantity,
+    price: t.price,
+    status: t.status,
+    errorMessage: t.errorMessage,
+    createdAt: t.createdAt,
+  })));
 });
 
 export default router;

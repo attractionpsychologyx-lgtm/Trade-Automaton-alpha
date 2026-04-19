@@ -1,4 +1,5 @@
-import { useGetDashboardSummary, useGetRecentActivity, useEnableTrading, useDisableTrading, getGetDashboardSummaryQueryKey, getGetTradingStatusQueryKey } from "@workspace/api-client-react";
+import { useGetDashboardSummary, useEnableTrading, useDisableTrading, getGetDashboardSummaryQueryKey, getGetTradingStatusQueryKey } from "@workspace/api-client-react";
+import { useQuery } from "@tanstack/react-query";
 import { AppLayout } from "@/components/layout/app-layout";
 import { useAuth } from "@/lib/auth-context";
 import { useQueryClient } from "@tanstack/react-query";
@@ -9,14 +10,33 @@ import {
   XCircle,
   Webhook,
   TrendingUp,
+  TrendingDown,
   Key,
   CreditCard,
   Clock,
   BarChart2,
-  Copy,
-  Check,
+  Wallet,
+  RefreshCw,
+  ArrowUpRight,
+  ArrowDownRight,
 } from "lucide-react";
-import { useState } from "react";
+
+interface BalanceData {
+  hasApiKey: boolean;
+  balance: string | null;
+  message: string | null;
+}
+
+interface TradeEntry {
+  id: number;
+  symbol: string;
+  action: string;
+  quantity: string;
+  price: string | null;
+  status: string;
+  errorMessage: string | null;
+  createdAt: string;
+}
 
 function StatusBadge({ active, label }: { active: boolean; label: string }) {
   return (
@@ -52,22 +72,149 @@ function StatCard({ label, value, sublabel, icon: Icon, accent }: {
   );
 }
 
+function BalanceCard() {
+  const { data, isLoading, refetch, isFetching } = useQuery<BalanceData>({
+    queryKey: ["dashboard-balance"],
+    queryFn: async () => {
+      const res = await fetch("/api/dashboard/balance", { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch balance");
+      return res.json() as Promise<BalanceData>;
+    },
+    staleTime: 30_000,
+    retry: false,
+  });
+
+  return (
+    <div className="bg-card border border-primary/30 bg-primary/5 rounded-lg p-4">
+      <div className="flex items-center justify-between mb-3">
+        <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">USDT Balance</span>
+        <div className="flex items-center gap-1">
+          {isFetching && <div className="w-3 h-3 border border-primary border-t-transparent rounded-full animate-spin" />}
+          <button
+            onClick={() => refetch()}
+            disabled={isFetching}
+            className="p-0.5 text-muted-foreground hover:text-foreground transition-colors disabled:opacity-40"
+            title="Refresh balance"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+          </button>
+          <Wallet className="w-4 h-4 text-primary" />
+        </div>
+      </div>
+      {isLoading ? (
+        <div className="h-8 bg-muted/30 rounded animate-pulse w-32" />
+      ) : !data?.hasApiKey ? (
+        <div>
+          <p className="text-lg font-bold text-muted-foreground">—</p>
+          <Link href="/api-keys">
+            <p className="text-xs text-primary hover:underline mt-1 cursor-pointer">Connect API keys →</p>
+          </Link>
+        </div>
+      ) : data.balance ? (
+        <div>
+          <p className="text-2xl font-bold font-mono text-primary">{data.balance}</p>
+          <p className="text-xs text-muted-foreground mt-1">Available on Delta Exchange</p>
+        </div>
+      ) : (
+        <div>
+          <p className="text-lg font-bold text-muted-foreground">Unavailable</p>
+          <p className="text-xs text-destructive mt-1 truncate">{data.message || "Could not fetch"}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RecentTradesTable() {
+  const { data: trades = [], isLoading } = useQuery<TradeEntry[]>({
+    queryKey: ["dashboard-recent-trades"],
+    queryFn: async () => {
+      const res = await fetch("/api/dashboard/recent-trades", { credentials: "include" });
+      if (!res.ok) throw new Error("Failed");
+      return res.json() as Promise<TradeEntry[]>;
+    },
+    staleTime: 15_000,
+  });
+
+  return (
+    <div className="bg-card border border-border rounded-lg">
+      <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+        <h3 className="text-sm font-medium text-foreground">Last 5 Trades</h3>
+        <Link href="/logs/trades" className="text-xs text-primary hover:underline">View all →</Link>
+      </div>
+
+      {isLoading ? (
+        <div className="flex items-center justify-center py-10">
+          <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+        </div>
+      ) : trades.length === 0 ? (
+        <div className="px-4 py-10 text-center">
+          <BarChart2 className="w-6 h-6 text-muted-foreground mx-auto mb-2" />
+          <p className="text-sm text-muted-foreground">No trades yet</p>
+          <p className="text-xs text-muted-foreground mt-0.5">Trades will appear here once TradingView sends a signal</p>
+        </div>
+      ) : (
+        <div className="divide-y divide-border">
+          {trades.map(trade => {
+            const isBuy = trade.action === "buy";
+            const isSuccess = trade.status === "success";
+            return (
+              <div key={trade.id} className="px-4 py-3 flex items-center gap-3">
+                <div className={cn(
+                  "w-8 h-8 rounded flex items-center justify-center shrink-0",
+                  isBuy ? "bg-green-500/10" : "bg-red-500/10"
+                )}>
+                  {isBuy
+                    ? <ArrowUpRight className="w-4 h-4 text-green-400" />
+                    : <ArrowDownRight className="w-4 h-4 text-red-400" />}
+                </div>
+
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className={cn(
+                      "text-[10px] font-bold px-1.5 py-0.5 rounded",
+                      isBuy ? "bg-green-500/10 text-green-400" : "bg-red-500/10 text-red-400"
+                    )}>
+                      {trade.action.toUpperCase()}
+                    </span>
+                    <span className="text-sm font-semibold text-foreground font-mono">{trade.symbol}</span>
+                    <span className="text-xs text-muted-foreground">×{trade.quantity}</span>
+                    {trade.price && (
+                      <span className="text-xs text-muted-foreground">@ ${trade.price}</span>
+                    )}
+                  </div>
+                  {trade.errorMessage && (
+                    <p className="text-[11px] text-destructive mt-0.5 truncate">{trade.errorMessage}</p>
+                  )}
+                </div>
+
+                <div className="shrink-0 flex items-center gap-2">
+                  <span className={cn(
+                    "text-[10px] px-1.5 py-0.5 rounded font-medium",
+                    isSuccess ? "bg-green-500/10 text-green-400" : "bg-destructive/10 text-destructive"
+                  )}>
+                    {isSuccess ? "Success" : "Failed"}
+                  </span>
+                  <div className="flex items-center gap-1 text-[11px] text-muted-foreground whitespace-nowrap">
+                    <Clock className="w-3 h-3" />
+                    {new Date(trade.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function DashboardPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const { data: summary, isLoading } = useGetDashboardSummary();
-  const { data: activity } = useGetRecentActivity();
   const enableTrading = useEnableTrading();
   const disableTrading = useDisableTrading();
-  const [copied, setCopied] = useState(false);
-
-  const webhookUrl = `${window.location.origin}/api/webhook/tradingview`;
-
-  const handleCopy = () => {
-    navigator.clipboard.writeText(webhookUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
 
   const handleToggleTrading = () => {
     if (summary?.tradingEnabled) {
@@ -75,13 +222,16 @@ export default function DashboardPage() {
         onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() }),
       });
     } else {
-      enableTrading.mutate({ data: { algorithm: (user?.selectedAlgorithm || "momentum") as "momentum" | "mean_reversion" | "breakout" | "scalping" } }, {
-        onSuccess: () => {
-          queryClient.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() });
-          queryClient.invalidateQueries({ queryKey: getGetTradingStatusQueryKey() });
-        },
-        onError: () => {},
-      });
+      enableTrading.mutate(
+        { data: { algorithm: (user?.selectedAlgorithm || "momentum") as "momentum" | "mean_reversion" | "breakout" | "scalping" } },
+        {
+          onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() });
+            queryClient.invalidateQueries({ queryKey: getGetTradingStatusQueryKey() });
+          },
+          onError: () => {},
+        }
+      );
     }
   };
 
@@ -101,17 +251,19 @@ export default function DashboardPage() {
 
   return (
     <AppLayout>
-      <div className="p-6 max-w-6xl">
+      <div className="p-6 max-w-5xl">
         <div className="mb-6">
           <h1 className="text-xl font-semibold text-foreground">Dashboard</h1>
           <p className="text-sm text-muted-foreground mt-0.5">Welcome back, {user?.name}</p>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-5">
+          <div className="lg:col-span-2">
+            <BalanceCard />
+          </div>
           <StatCard label="Total Trades" value={summary?.totalTrades || 0} icon={BarChart2} />
-          <StatCard label="Successful" value={summary?.successfulTrades || 0} sublabel={`${successRate}% success rate`} icon={CheckCircle2} accent />
+          <StatCard label="Successful" value={summary?.successfulTrades || 0} sublabel={`${successRate}% success`} icon={CheckCircle2} accent />
           <StatCard label="Failed" value={summary?.failedTrades || 0} icon={XCircle} />
-          <StatCard label="Webhooks" value={summary?.totalWebhooksReceived || 0} sublabel="TradingView signals" icon={Webhook} />
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
@@ -138,6 +290,13 @@ export default function DashboardPage() {
                   Trading
                 </div>
                 <StatusBadge active={!!summary?.tradingEnabled} label={summary?.tradingEnabled ? "Live" : "Stopped"} />
+              </div>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-sm text-foreground">
+                  <Webhook className="w-3.5 h-3.5 text-muted-foreground" />
+                  Webhooks
+                </div>
+                <span className="text-xs font-mono text-muted-foreground">{summary?.totalWebhooksReceived || 0} received</span>
               </div>
             </div>
 
@@ -173,82 +332,8 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <div className="bg-card border border-border rounded-lg p-4 lg:col-span-2">
-            <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-3">TradingView Webhook URL</h3>
-            <p className="text-xs text-muted-foreground mb-3">
-              Paste this URL in your TradingView alert webhook settings to receive signals.
-              Set the webhook secret to your <code className="font-mono text-primary px-1 py-0.5 bg-primary/10 rounded text-[10px]">SESSION_SECRET</code> env var value.
-            </p>
-            <div className="flex items-center gap-2 bg-background border border-input rounded px-3 py-2">
-              <code className="flex-1 text-xs font-mono text-foreground truncate">{webhookUrl}</code>
-              <button
-                onClick={handleCopy}
-                className="shrink-0 text-muted-foreground hover:text-foreground transition-colors"
-              >
-                {copied ? <Check className="w-3.5 h-3.5 text-green-400" /> : <Copy className="w-3.5 h-3.5" />}
-              </button>
-            </div>
-            <div className="mt-3 p-3 bg-muted/30 rounded border border-border">
-              <p className="text-xs text-muted-foreground font-mono whitespace-pre-wrap">{`{
-  "secret": "YOUR_WEBHOOK_SECRET",
-  "action": "{{strategy.order.action}}",
-  "symbol": "{{ticker}}",
-  "price": {{close}},
-  "quantity": 1
-}`}</p>
-            </div>
-            <p className="text-[11px] text-muted-foreground mt-2">
-              Paste this as the alert message body in TradingView. <code className="font-mono text-primary bg-primary/10 px-1 rounded text-[10px]">action</code> is filled automatically as <code className="font-mono text-primary bg-primary/10 px-1 rounded text-[10px]">buy</code> or <code className="font-mono text-primary bg-primary/10 px-1 rounded text-[10px]">sell</code> by your strategy.
-            </p>
-          </div>
-        </div>
-
-        <div className="bg-card border border-border rounded-lg">
-          <div className="px-4 py-3 border-b border-border flex items-center justify-between">
-            <h3 className="text-sm font-medium text-foreground">Recent Activity</h3>
-            <Link href="/logs/trades" className="text-xs text-primary hover:underline">View all</Link>
-          </div>
-          <div className="divide-y divide-border">
-            {!activity?.length ? (
-              <div className="px-4 py-8 text-center text-sm text-muted-foreground">
-                No activity yet. Start trading to see logs here.
-              </div>
-            ) : (
-              activity.map(item => (
-                <div key={item.id} className="px-4 py-3 flex items-center gap-3">
-                  <div className={cn(
-                    "w-7 h-7 rounded flex items-center justify-center shrink-0",
-                    item.type === "trade" ? "bg-primary/10" : "bg-muted"
-                  )}>
-                    {item.type === "trade" ? (
-                      <TrendingUp className="w-3.5 h-3.5 text-primary" />
-                    ) : (
-                      <Webhook className="w-3.5 h-3.5 text-muted-foreground" />
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-foreground truncate">{item.title}</p>
-                    <p className="text-xs text-muted-foreground truncate">{item.description}</p>
-                  </div>
-                  <div className="shrink-0 flex items-center gap-2">
-                    {item.status && (
-                      <span className={cn(
-                        "text-[10px] px-1.5 py-0.5 rounded font-medium",
-                        item.status === "success" ? "bg-green-500/10 text-green-400" :
-                        item.status === "failed" ? "bg-destructive/10 text-destructive" :
-                        "bg-muted text-muted-foreground"
-                      )}>
-                        {item.status}
-                      </span>
-                    )}
-                    <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                      <Clock className="w-3 h-3" />
-                      {new Date(item.createdAt).toLocaleDateString()}
-                    </div>
-                  </div>
-                </div>
-              ))
-            )}
+          <div className="lg:col-span-2">
+            <RecentTradesTable />
           </div>
         </div>
       </div>
