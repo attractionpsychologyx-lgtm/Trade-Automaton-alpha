@@ -3,6 +3,8 @@ import bcrypt from "bcrypt";
 import { eq, desc, count, and } from "drizzle-orm";
 import { db, usersTable, apiKeysTable, tradeLogsTable, webhookLogsTable, plansTable, strategySettingsTable } from "@workspace/db";
 import { requireAdmin } from "../middlewares/auth";
+import { sendVerificationEmail } from "../lib/emailService";
+import { randomBytes } from "crypto";
 
 const router: IRouter = Router();
 
@@ -38,6 +40,7 @@ router.get("/admin/users", requireAdmin, async (req, res): Promise<void> => {
       email: usersTable.email,
       isAdmin: usersTable.isAdmin,
       isBanned: usersTable.isBanned,
+      isEmailVerified: usersTable.isEmailVerified,
       isSubscribed: usersTable.isSubscribed,
       subscriptionPlan: usersTable.subscriptionPlan,
       tradingEnabled: usersTable.tradingEnabled,
@@ -155,6 +158,65 @@ router.delete("/admin/users/:id", requireAdmin, async (req, res): Promise<void> 
 
   await db.delete(usersTable).where(eq(usersTable.id, userId));
   res.json({ success: true });
+});
+
+router.patch("/admin/users/:id/email", requireAdmin, async (req, res): Promise<void> => {
+  const userId = parseInt(req.params.id as string, 10);
+  if (isNaN(userId)) { res.status(400).json({ error: "Invalid user ID" }); return; }
+
+  const { email } = req.body as { email?: string };
+  if (!email || !email.includes("@")) {
+    res.status(400).json({ error: "Valid email is required" });
+    return;
+  }
+
+  const existing = await db.select({ id: usersTable.id }).from(usersTable).where(eq(usersTable.email, email.toLowerCase())).limit(1);
+  if (existing.length > 0 && existing[0].id !== userId) {
+    res.status(409).json({ error: "Email already in use by another account" });
+    return;
+  }
+
+  const [user] = await db
+    .update(usersTable)
+    .set({ email: email.toLowerCase().trim(), isEmailVerified: false })
+    .where(eq(usersTable.id, userId))
+    .returning({ id: usersTable.id, name: usersTable.name, email: usersTable.email, isAdmin: usersTable.isAdmin, isBanned: usersTable.isBanned, isEmailVerified: usersTable.isEmailVerified, isSubscribed: usersTable.isSubscribed, subscriptionPlan: usersTable.subscriptionPlan, tradingEnabled: usersTable.tradingEnabled, createdAt: usersTable.createdAt });
+
+  if (!user) { res.status(404).json({ error: "User not found" }); return; }
+  res.json(user);
+});
+
+router.post("/admin/users/:id/verify-email", requireAdmin, async (req, res): Promise<void> => {
+  const userId = parseInt(req.params.id as string, 10);
+  if (isNaN(userId)) { res.status(400).json({ error: "Invalid user ID" }); return; }
+
+  await db
+    .update(usersTable)
+    .set({ isEmailVerified: true, emailVerificationToken: null, emailVerificationExpiry: null })
+    .where(eq(usersTable.id, userId));
+
+  res.json({ success: true, message: "Email marked as verified" });
+});
+
+router.post("/admin/users/:id/resend-verification", requireAdmin, async (req, res): Promise<void> => {
+  const userId = parseInt(req.params.id as string, 10);
+  if (isNaN(userId)) { res.status(400).json({ error: "Invalid user ID" }); return; }
+
+  const [user] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
+  if (!user) { res.status(404).json({ error: "User not found" }); return; }
+
+  if (user.isEmailVerified) {
+    res.json({ message: "Email is already verified" });
+    return;
+  }
+
+  const token = randomBytes(32).toString("hex");
+  const expiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+  await db.update(usersTable).set({ emailVerificationToken: token, emailVerificationExpiry: expiry }).where(eq(usersTable.id, userId));
+  await sendVerificationEmail(user.email, user.name, token);
+
+  res.json({ message: `Verification email sent to ${user.email}` });
 });
 
 // ── Plans ────────────────────────────────────────────────────────────────────

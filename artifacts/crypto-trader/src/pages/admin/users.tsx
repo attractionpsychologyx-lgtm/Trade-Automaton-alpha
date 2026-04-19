@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { adminApi, type AdminUser, type CreateUserInput, type Plan } from "@/lib/admin-fetch";
-import { Search, Trash2, ShieldCheck, ShieldOff, ToggleLeft, ToggleRight, Ban, BadgeCheck, Plus, X, Eye, EyeOff } from "lucide-react";
+import { Search, Trash2, ShieldCheck, ShieldOff, ToggleLeft, ToggleRight, Ban, BadgeCheck, Plus, X, Eye, EyeOff, Mail, MailCheck, Pencil, CheckCircle2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
 
@@ -168,6 +168,77 @@ function CreateUserModal({
   );
 }
 
+function EditEmailModal({
+  user,
+  onSave,
+  onClose,
+}: {
+  user: AdminUser;
+  onSave: (email: string) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [email, setEmail] = useState(user.email);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (email === user.email) { onClose(); return; }
+    setError("");
+    setSaving(true);
+    try {
+      await onSave(email.toLowerCase().trim());
+      onClose();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to update email");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
+      <div className="bg-card border border-border rounded-xl w-full max-w-sm shadow-xl">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border">
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">Edit Email Address</h2>
+            <p className="text-xs text-muted-foreground mt-0.5">{user.name}</p>
+          </div>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          {error && (
+            <div className="px-3 py-2 bg-destructive/10 border border-destructive/20 text-destructive text-sm rounded">
+              {error}
+            </div>
+          )}
+          <div>
+            <label className="block text-xs font-medium text-muted-foreground mb-1">New Email Address</label>
+            <input
+              required
+              type="email"
+              value={email}
+              onChange={e => setEmail(e.target.value)}
+              className="w-full px-3 py-2 text-sm bg-background border border-input rounded focus:outline-none focus:ring-1 focus:ring-primary"
+            />
+          </div>
+          <p className="text-xs text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded px-3 py-2">
+            Changing the email will reset their email verification status.
+          </p>
+          <div className="flex gap-2">
+            <button type="button" onClick={onClose} className="flex-1 py-2 text-sm border border-border rounded hover:bg-muted transition-colors">Cancel</button>
+            <button type="submit" disabled={saving} className="flex-1 py-2 text-sm bg-primary text-primary-foreground rounded hover:opacity-90 transition-opacity disabled:opacity-50">
+              {saving ? "Saving…" : "Update Email"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 export default function AdminUsersPage() {
   const { user: me } = useAuth();
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -179,6 +250,8 @@ export default function AdminUsersPage() {
   const [actionLoading, setActionLoading] = useState<number | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [editingEmailUser, setEditingEmailUser] = useState<AdminUser | null>(null);
+  const [emailActionMsg, setEmailActionMsg] = useState<{ id: number; msg: string } | null>(null);
 
   useEffect(() => {
     Promise.all([adminApi.getUsers(), adminApi.getPlans()])
@@ -199,6 +272,38 @@ export default function AdminUsersPage() {
   const handleCreate = async (data: CreateUserInput) => {
     const created = await adminApi.createUser(data);
     setUsers(prev => [created, ...prev]);
+  };
+
+  const handleUpdateEmail = async (id: number, email: string) => {
+    const updated = await adminApi.updateUserEmail(id, email);
+    setUsers(prev => prev.map(u => u.id === id ? { ...u, ...updated } : u));
+  };
+
+  const handleVerifyEmail = async (id: number) => {
+    setActionLoading(id);
+    try {
+      await adminApi.verifyUserEmail(id);
+      setUsers(prev => prev.map(u => u.id === id ? { ...u, isEmailVerified: true } : u));
+      setEmailActionMsg({ id, msg: "Email verified!" });
+      setTimeout(() => setEmailActionMsg(null), 3000);
+    } catch (e: unknown) {
+      alert(e instanceof Error ? e.message : "Failed");
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleResendVerification = async (id: number) => {
+    setActionLoading(id);
+    try {
+      const res = await adminApi.resendUserVerification(id);
+      setEmailActionMsg({ id, msg: res.message });
+      setTimeout(() => setEmailActionMsg(null), 4000);
+    } catch (e: unknown) {
+      alert(e instanceof Error ? e.message : "Failed");
+    } finally {
+      setActionLoading(null);
+    }
   };
 
   const update = async (id: number, patch: Partial<AdminUser>) => {
@@ -302,8 +407,12 @@ export default function AdminUsersPage() {
                         <div className="flex flex-col gap-1">
                           <Badge active={user.isSubscribed} trueLabel="Subscribed" falseLabel="Free" />
                           <Badge active={user.tradingEnabled} trueLabel="Trading" falseLabel="Inactive" />
+                          <Badge active={user.isEmailVerified} trueLabel="Email ✓" falseLabel="Unverified" />
                           {user.isBanned && (
                             <span className="text-[11px] text-destructive font-medium">Banned</span>
+                          )}
+                          {emailActionMsg?.id === user.id && (
+                            <span className="text-[11px] text-green-400 font-medium">{emailActionMsg.msg}</span>
                           )}
                         </div>
                       </td>
@@ -314,7 +423,38 @@ export default function AdminUsersPage() {
                         {new Date(user.createdAt).toLocaleDateString()}
                       </td>
                       <td className="px-4 py-3">
-                        <div className="flex items-center justify-end gap-1">
+                        <div className="flex items-center justify-end gap-1 flex-wrap">
+                          <button
+                            title="Edit email address"
+                            onClick={() => setEditingEmailUser(user)}
+                            disabled={busy}
+                            className="p-1.5 rounded hover:bg-muted transition-colors disabled:opacity-40"
+                          >
+                            <Pencil className="w-4 h-4 text-muted-foreground" />
+                          </button>
+                          {!user.isEmailVerified && (
+                            <button
+                              title="Manually mark email as verified"
+                              onClick={() => handleVerifyEmail(user.id)}
+                              disabled={busy}
+                              className="p-1.5 rounded hover:bg-muted transition-colors disabled:opacity-40"
+                            >
+                              <CheckCircle2 className="w-4 h-4 text-amber-400" />
+                            </button>
+                          )}
+                          {!user.isEmailVerified && (
+                            <button
+                              title="Resend verification email"
+                              onClick={() => handleResendVerification(user.id)}
+                              disabled={busy}
+                              className="p-1.5 rounded hover:bg-muted transition-colors disabled:opacity-40"
+                            >
+                              <Mail className="w-4 h-4 text-muted-foreground" />
+                            </button>
+                          )}
+                          {user.isEmailVerified && (
+                            <MailCheck className="w-4 h-4 text-green-400 mx-1.5" title="Email verified" />
+                          )}
                           <button
                             title={user.isSubscribed ? "Remove subscription" : "Grant subscription"}
                             onClick={() => update(user.id, { isSubscribed: !user.isSubscribed })}
@@ -403,6 +543,14 @@ export default function AdminUsersPage() {
           plans={plans}
           onSave={handleCreate}
           onClose={() => setShowCreate(false)}
+        />
+      )}
+
+      {editingEmailUser && (
+        <EditEmailModal
+          user={editingEmailUser}
+          onSave={(email) => handleUpdateEmail(editingEmailUser.id, email)}
+          onClose={() => setEditingEmailUser(null)}
         />
       )}
     </AdminLayout>

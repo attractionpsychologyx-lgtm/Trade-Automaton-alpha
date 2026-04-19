@@ -20,6 +20,12 @@ export const adminApi = {
     adminFetch<AdminUser>("/admin/users", { method: "POST", body: JSON.stringify(data) }),
   updateUser: (id: number, data: Partial<AdminUser>) =>
     adminFetch<AdminUser>(`/admin/users/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  updateUserEmail: (id: number, email: string) =>
+    adminFetch<AdminUser>(`/admin/users/${id}/email`, { method: "PATCH", body: JSON.stringify({ email }) }),
+  verifyUserEmail: (id: number) =>
+    adminFetch<{ success: boolean }>(`/admin/users/${id}/verify-email`, { method: "POST" }),
+  resendUserVerification: (id: number) =>
+    adminFetch<{ message: string }>(`/admin/users/${id}/resend-verification`, { method: "POST" }),
   deleteUser: (id: number) =>
     adminFetch<{ success: boolean }>(`/admin/users/${id}`, { method: "DELETE" }),
   getPlans: () => adminFetch<Plan[]>("/admin/plans"),
@@ -67,6 +73,7 @@ export interface AdminUser {
   email: string;
   isAdmin: boolean;
   isBanned: boolean;
+  isEmailVerified: boolean;
   isSubscribed: boolean;
   subscriptionPlan: string | null;
   tradingEnabled: boolean;
