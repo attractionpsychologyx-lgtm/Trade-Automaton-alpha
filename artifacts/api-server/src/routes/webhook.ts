@@ -198,6 +198,16 @@ async function executeTradesForUsers(
           "Trade executed successfully",
         );
 
+        // Prefer the actual fill price reported by Delta over the (often
+        // missing) price from the TradingView alert. Market-order alerts
+        // typically omit `price` entirely, and using `undefined` here would
+        // cause `upsertTradeFromExecution` to skip recording the trade —
+        // leaving the user's performance page permanently empty.
+        const trackedPrice =
+          ("fillPrice" in result && typeof result.fillPrice === "number" && result.fillPrice > 0)
+            ? result.fillPrice
+            : price;
+
         // Track round-trip trade for strategy performance metrics.
         // Failures inside this helper are logged internally and never thrown.
         await upsertTradeFromExecution({
@@ -210,7 +220,7 @@ async function executeTradesForUsers(
           symbol,
           action: action as "buy" | "sell",
           quantity: tradeQuantity,
-          price,
+          price: trackedPrice,
           exchange: apiKey.exchange,
         });
       } else {

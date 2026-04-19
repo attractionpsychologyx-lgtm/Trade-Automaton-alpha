@@ -19,6 +19,10 @@ interface DeltaOrderResult {
   orderId?: string;
   message: string;
   rawResponse?: string;
+  /** Average fill price reported by Delta (null when not yet filled or unknown). */
+  fillPrice?: number | null;
+  /** Mark / limit price actually sent on the order body. */
+  requestedPrice?: number | null;
 }
 
 interface DeltaBalanceResult {
@@ -253,13 +257,21 @@ async function tryPlaceOrder(
 
   if (response.ok && data.result) {
     regionCache.set(apiKey, baseUrl);
-    const result = data.result as { id: string };
+    const result = data.result as {
+      id: string;
+      average_fill_price?: string | number | null;
+      limit_price?: string | number | null;
+    };
+    const fillPriceRaw = result.average_fill_price;
+    const fillPrice = fillPriceRaw == null ? null : Number(fillPriceRaw);
     return {
       httpStatus: response.status,
       success: true,
       orderId: result.id?.toString(),
       message: `Order placed: ${action.toUpperCase()} ${size} ${symbol}`,
       rawResponse: JSON.stringify(data),
+      fillPrice: Number.isFinite(fillPrice) && fillPrice! > 0 ? fillPrice : null,
+      requestedPrice: price ?? null,
     };
   }
 
