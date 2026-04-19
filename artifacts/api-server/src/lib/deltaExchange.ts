@@ -41,12 +41,19 @@ async function tryVerify(baseUrl: string, apiKey: string, apiSecret: string): Pr
   logger.info({ baseUrl, status: response.status, data }, "Delta Exchange verify response");
 
   if (response.ok && data.result) {
-    const balances = data.result as Array<{ currency: string; available_balance: string }>;
-    const usdtBalance = balances.find(b => b.currency === "USDT");
+    const balances = data.result as Array<{
+      available_balance: string;
+      currency: string | { symbol: string; name?: string };
+    }>;
+    const usdtBalance = balances.find(b => {
+      const sym = typeof b.currency === "string" ? b.currency : b.currency?.symbol;
+      return sym === "USDT";
+    });
+    const amount = usdtBalance ? parseFloat(usdtBalance.available_balance) : null;
     return {
       tried: baseUrl,
       success: true,
-      balance: usdtBalance ? `${parseFloat(usdtBalance.available_balance).toFixed(2)} USDT` : "Connected",
+      balance: amount !== null ? `${amount.toFixed(2)} USDT` : "Connected",
       message: "API keys are valid and connected to Delta Exchange",
     };
   }
