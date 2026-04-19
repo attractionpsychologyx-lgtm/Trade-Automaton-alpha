@@ -23,6 +23,84 @@ function sanitizePayload(body: Record<string, unknown>): string {
 }
 
 /**
+ * Pre-normalises a TradingView payload so common variations are accepted:
+ *   - action / side / direction / order_action  → action
+ *   - "BUY"/"SELL"/"Long"/"Short"/"sell_to_close" → "buy" | "sell"
+ *   - ticker / pair → symbol
+ *   - qty / size / contracts → quantity
+ *
+ * TradingView Pine Script alerts vary wildly in casing and field names
+ * depending on the strategy template used; without this normaliser, perfectly
+ * valid sell signals get rejected by zod and never even appear in the
+ * Webhook Logs UI.
+ */
+function normalisePayload(body: unknown): Record<string, unknown> {
+  if (!body || typeof body !== "object") return {};
+  const src = body as Record<string, unknown>;
+  const out: Record<string, unknown> = { ...src };
+
+  // Field aliases
+  const actionRaw = src.action ?? src.side ?? src.direction ?? src.order_action ?? src.signal;
+  const symbolRaw = src.symbol ?? src.ticker ?? src.pair;
+  const quantityRaw = src.quantity ?? src.qty ?? src.size ?? src.contracts;
+
+  if (actionRaw !== undefined) {
+    const a = String(actionRaw).trim().toLowerCase();
+    if (a === "buy" || a === "long" || a === "buy_to_open" || a === "buy_to_close" || a === "enter_long" || a === "exit_short") {
+      out.action = "buy";
+    } else if (a === "sell" || a === "short" || a === "sell_to_open" || a === "sell_to_close" || a === "enter_short" || a === "exit_long") {
+      out.action = "sell";
+    } else {
+      out.action = a; // let zod reject unknown values
+    }
+  }
+
+  if (symbolRaw !== undefined) out.symbol = String(symbolRaw).trim().toUpperCase();
+  if (quantityRaw !== undefined && out.quantity === undefined) {
+    const q = Number(quantityRaw);
+    if (Number.isFinite(q)) out.quantity = q;
+  }
+  if (src.price !== undefined) {
+    const p = Number(src.price);
+    if (Number.isFinite(p)) out.price = p;
+  }
+
+  return out;
+}
+
+/**
+ * Persist a "rejected" webhook log so users can see WHY a signal was dropped
+ * (bad payload, bad secret, unknown strategy). Without this, rejected signals
+ * vanish silently — the user only ever sees the half that parsed cleanly.
+ */
+async function logRejectedWebhook(params: {
+  strategyId: number | null;
+  body: unknown;
+  reason: string;
+}): Promise<void> {
+  try {
+    const src = (params.body && typeof params.body === "object")
+      ? params.body as Record<string, unknown>
+      : {};
+    const action = typeof src.action === "string" ? src.action.toLowerCase() : "unknown";
+    const symbol = typeof src.symbol === "string" ? src.symbol : (typeof src.ticker === "string" ? src.ticker : "unknown");
+    await db.insert(webhookLogsTable).values({
+      strategyId: params.strategyId,
+      action: (action === "buy" || action === "sell") ? action : "rejected",
+      symbol,
+      price: null,
+      algorithm: null,
+      rawPayload: sanitizePayload({ ...src, _rejection_reason: params.reason }),
+      usersProcessed: 0,
+      tradesExecuted: 0,
+      errors: 1,
+    });
+  } catch (err) {
+    logger.warn({ err }, "Failed to persist rejected webhook log");
+  }
+}
+
+/**
  * Fan-out trade execution.
  *
  * - Runs every user's order in parallel via `Promise.allSettled`.
@@ -202,10 +280,16 @@ async function executeTradesForUsers(
 
 router.post("/webhook/tradingview", async (req, res): Promise<void> => {
   const receivedAt = Date.now();
+  const normalised = normalisePayload(req.body);
 
-  const parsed = TradingViewWebhookBody.safeParse(req.body);
+  const parsed = TradingViewWebhookBody.safeParse(normalised);
   if (!parsed.success) {
-    req.log.warn({ errors: parsed.error.message }, "Invalid webhook payload");
+    req.log.warn({ errors: parsed.error.message, raw: req.body }, "Invalid webhook payload");
+    await logRejectedWebhook({
+      strategyId: null,
+      body: req.body,
+      reason: `Invalid payload: ${parsed.error.message}`,
+    });
     res.status(400).json({ error: "Invalid payload", message: parsed.error.message });
     return;
   }
@@ -214,6 +298,7 @@ router.post("/webhook/tradingview", async (req, res): Promise<void> => {
 
   if (secret !== WEBHOOK_SECRET) {
     req.log.warn("Webhook received with invalid secret");
+    await logRejectedWebhook({ strategyId: null, body: req.body, reason: "Invalid webhook secret" });
     res.status(403).json({ error: "Invalid secret", message: "Webhook secret is invalid" });
     return;
   }
@@ -269,18 +354,26 @@ router.post("/webhook/tradingview/:strategySlug", async (req, res): Promise<void
     .limit(1);
 
   if (!strategy) {
+    await logRejectedWebhook({ strategyId: null, body: req.body, reason: `Unknown strategy slug: ${strategySlug}` });
     res.status(404).json({ error: "Strategy not found", message: `No strategy with slug: ${strategySlug}` });
     return;
   }
 
   if (!strategy.isActive) {
+    await logRejectedWebhook({ strategyId: strategy.id, body: req.body, reason: "Strategy is paused (isActive=false)" });
     res.status(403).json({ error: "Strategy inactive", message: "This strategy is not accepting signals" });
     return;
   }
 
-  const parsed = TradingViewWebhookBody.safeParse(req.body);
+  const normalised = normalisePayload(req.body);
+  const parsed = TradingViewWebhookBody.safeParse(normalised);
   if (!parsed.success) {
-    req.log.warn({ errors: parsed.error.message }, "Invalid webhook payload");
+    req.log.warn({ errors: parsed.error.message, raw: req.body }, "Invalid webhook payload");
+    await logRejectedWebhook({
+      strategyId: strategy.id,
+      body: req.body,
+      reason: `Invalid payload: ${parsed.error.message}`,
+    });
     res.status(400).json({ error: "Invalid payload", message: parsed.error.message });
     return;
   }
@@ -289,6 +382,7 @@ router.post("/webhook/tradingview/:strategySlug", async (req, res): Promise<void
 
   if (secret !== strategy.webhookSecret) {
     req.log.warn({ strategySlug }, "Webhook received with invalid secret");
+    await logRejectedWebhook({ strategyId: strategy.id, body: req.body, reason: "Invalid webhook secret" });
     res.status(403).json({ error: "Invalid secret", message: "Webhook secret is invalid" });
     return;
   }
