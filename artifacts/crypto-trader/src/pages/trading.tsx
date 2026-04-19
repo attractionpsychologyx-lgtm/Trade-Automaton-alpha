@@ -7,7 +7,7 @@ import {
   getGetTradingStatusQueryKey,
   getGetDashboardSummaryQueryKey,
 } from "@workspace/api-client-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, useQuery, useMutation } from "@tanstack/react-query";
 import { AppLayout } from "@/components/layout/app-layout";
 import { Link } from "wouter";
 import {
@@ -21,8 +21,140 @@ import {
   Zap,
   Shield,
   BarChart2,
+  SlidersHorizontal,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useState, useEffect } from "react";
+
+interface TradeSettings {
+  tradeQuantity: number;
+  tradeMultiplier: number;
+}
+
+function TradeSettingsCard() {
+  const [qty, setQty] = useState("1");
+  const [mult, setMult] = useState("1");
+  const [saved, setSaved] = useState(false);
+
+  const { data, isLoading } = useQuery<TradeSettings>({
+    queryKey: ["trade-settings"],
+    queryFn: async () => {
+      const res = await fetch("/api/user/trade-settings", { credentials: "include" });
+      if (!res.ok) throw new Error("Failed");
+      return res.json() as Promise<TradeSettings>;
+    },
+    staleTime: 60_000,
+  });
+
+  useEffect(() => {
+    if (data) {
+      setQty(data.tradeQuantity.toString());
+      setMult(data.tradeMultiplier.toString());
+    }
+  }, [data]);
+
+  const mutation = useMutation({
+    mutationFn: async (body: TradeSettings) => {
+      const res = await fetch("/api/user/trade-settings", {
+        method: "PUT",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error("Failed to save");
+      return res.json();
+    },
+    onSuccess: () => {
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+    },
+  });
+
+  const qtyNum = parseFloat(qty) || 0;
+  const multNum = parseInt(mult) || 1;
+  const effective = qtyNum * multNum;
+  const valid = qtyNum > 0 && multNum >= 1 && multNum <= 100;
+
+  const handleSave = () => {
+    if (!valid) return;
+    mutation.mutate({ tradeQuantity: qtyNum, tradeMultiplier: multNum });
+  };
+
+  return (
+    <div className="bg-card border border-border rounded-lg p-5 mb-5">
+      <div className="flex items-center gap-2 mb-1">
+        <SlidersHorizontal className="w-4 h-4 text-primary" />
+        <h2 className="text-sm font-semibold text-foreground">Trade Size Settings</h2>
+      </div>
+      <p className="text-xs text-muted-foreground mb-4">
+        Control exactly how much is traded per signal. Your quantity is multiplied by your multiplier on every order.
+      </p>
+
+      {isLoading ? (
+        <div className="h-10 bg-muted/40 animate-pulse rounded-lg" />
+      ) : (
+        <div className="flex flex-col sm:flex-row gap-3">
+          <div className="flex-1">
+            <label className="block text-[11px] font-medium text-muted-foreground uppercase tracking-wider mb-1.5">
+              Base Quantity
+            </label>
+            <input
+              type="number"
+              min="0.001"
+              step="0.001"
+              value={qty}
+              onChange={(e) => setQty(e.target.value)}
+              className="w-full px-3 py-2 text-sm bg-background border border-input rounded-lg text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+              placeholder="e.g. 0.01"
+            />
+            <p className="text-[10px] text-muted-foreground mt-1">Units per trade (e.g. 0.01 ETH, 1 BTC)</p>
+          </div>
+
+          <div className="flex items-center justify-center text-muted-foreground font-bold mt-5 hidden sm:flex">×</div>
+
+          <div className="flex-1">
+            <label className="block text-[11px] font-medium text-muted-foreground uppercase tracking-wider mb-1.5">
+              Multiplier
+            </label>
+            <input
+              type="number"
+              min="1"
+              max="100"
+              step="1"
+              value={mult}
+              onChange={(e) => setMult(e.target.value)}
+              className="w-full px-3 py-2 text-sm bg-background border border-input rounded-lg text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+              placeholder="e.g. 5"
+            />
+            <p className="text-[10px] text-muted-foreground mt-1">Scale up (1 = no scaling, 5 = 5×)</p>
+          </div>
+
+          <div className="flex-1">
+            <label className="block text-[11px] font-medium text-muted-foreground uppercase tracking-wider mb-1.5">
+              Effective per Trade
+            </label>
+            <div className="px-3 py-2 bg-primary/5 border border-primary/20 rounded-lg">
+              <p className="text-sm font-mono font-bold text-primary">{valid ? effective.toFixed(8).replace(/\.?0+$/, "") : "—"}</p>
+            </div>
+            <p className="text-[10px] text-muted-foreground mt-1">Actual units placed per signal</p>
+          </div>
+        </div>
+      )}
+
+      <div className="mt-4 flex items-center gap-3">
+        <button
+          onClick={handleSave}
+          disabled={!valid || mutation.isPending}
+          className="px-4 py-2 bg-primary text-primary-foreground text-sm font-medium rounded-lg hover:opacity-90 transition-opacity disabled:opacity-50"
+        >
+          {mutation.isPending ? "Saving…" : "Save Settings"}
+        </button>
+        {saved && <span className="text-xs text-green-400">Settings saved!</span>}
+        {mutation.isError && <span className="text-xs text-destructive">Failed to save. Try again.</span>}
+      </div>
+    </div>
+  );
+}
 
 const strategyFeatures = [
   {
@@ -181,6 +313,8 @@ export default function TradingPage() {
             </div>
           </div>
         )}
+
+        <TradeSettingsCard />
 
         <div className="bg-card border border-border rounded-lg p-5 mb-5">
           <div className="flex items-center gap-2 mb-1">

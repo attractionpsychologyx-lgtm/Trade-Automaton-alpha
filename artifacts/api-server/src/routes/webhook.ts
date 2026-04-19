@@ -35,7 +35,10 @@ async function executeTradesForUsers(
     try {
       const decryptedKey = decrypt(apiKey.encryptedApiKey);
       const decryptedSecret = decrypt(apiKey.encryptedApiSecret);
-      const tradeQuantity = quantity ?? (parseFloat(strategyDefaultQuantity) || 1);
+
+      const userQty = parseFloat(user.tradeQuantity ?? strategyDefaultQuantity) || parseFloat(strategyDefaultQuantity) || 1;
+      const multiplier = user.tradeMultiplier ?? 1;
+      const tradeQuantity = userQty * multiplier;
 
       const result = await placeDeltaOrder(
         decryptedKey,

@@ -1,4 +1,4 @@
-import { pgTable, text, serial, timestamp, boolean } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, boolean, integer, numeric } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -15,6 +15,8 @@ export const usersTable = pgTable("users", {
   subscriptionExpiresAt: timestamp("subscription_expires_at", { withTimezone: true }),
   tradingEnabled: boolean("trading_enabled").notNull().default(false),
   selectedAlgorithm: text("selected_algorithm"),
+  tradeQuantity: numeric("trade_quantity", { precision: 18, scale: 8 }).notNull().default("1"),
+  tradeMultiplier: integer("trade_multiplier").notNull().default(1),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
