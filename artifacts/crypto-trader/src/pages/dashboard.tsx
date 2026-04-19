@@ -521,18 +521,18 @@ export default function DashboardPage() {
 
   return (
     <AppLayout>
-      <div className="p-6 max-w-6xl">
-        <div className="mb-6">
-          <h1 className="text-xl font-semibold text-foreground">Dashboard</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">Welcome back, {user?.name}</p>
+      <div className="p-4 sm:p-6 max-w-6xl">
+        <div className="mb-5 sm:mb-6">
+          <h1 className="text-lg sm:text-xl font-semibold text-foreground">Dashboard</h1>
+          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">Welcome back, {user?.name}</p>
         </div>
 
         <EmailVerificationBanner />
 
         <MyAccountsSpotlight />
 
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-5">
-          <div className="lg:col-span-2">
+        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-5 gap-3 mb-5">
+          <div className="col-span-2 lg:col-span-2">
             <BalanceCard />
           </div>
           <StatCard label="Total Trades" value={summary?.totalTrades || 0} icon={BarChart2} />
