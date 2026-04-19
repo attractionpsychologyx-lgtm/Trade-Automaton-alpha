@@ -3,20 +3,36 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Automated Crypto Trading Platform API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: auth
+    description: Authentication operations
+  - name: user
+    description: User profile and settings
+  - name: api-keys
+    description: Exchange API key management
+  - name: subscription
+    description: Subscription management
+  - name: trading
+    description: Trading control
+  - name: webhook
+    description: TradingView webhook
+  - name: logs
+    description: Trade and webhook logs
+  - name: dashboard
+    description: Dashboard summary data
+
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +40,351 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /auth/register:
+    post:
+      operationId: registerUser
+      tags: [auth]
+      summary: Register a new user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterBody"
+      responses:
+        "201":
+          description: User registered successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          description: Invalid input or email already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /auth/login:
+    post:
+      operationId: loginUser
+      tags: [auth]
+      summary: Login with email and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginBody"
+      responses:
+        "200":
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /auth/logout:
+    post:
+      operationId: logoutUser
+      tags: [auth]
+      summary: Logout current user
+      responses:
+        "200":
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+
+  /auth/me:
+    get:
+      operationId: getCurrentUser
+      tags: [auth]
+      summary: Get current authenticated user
+      responses:
+        "200":
+          description: Current user info
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /user/profile:
+    put:
+      operationId: updateUserProfile
+      tags: [user]
+      summary: Update user profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProfileBody"
+      responses:
+        "200":
+          description: Profile updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+
+  /api-keys:
+    get:
+      operationId: getApiKey
+      tags: [api-keys]
+      summary: Get user's exchange API key info (masked)
+      responses:
+        "200":
+          description: API key info
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiKeyInfo"
+    post:
+      operationId: saveApiKey
+      tags: [api-keys]
+      summary: Save or update exchange API keys
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveApiKeyBody"
+      responses:
+        "200":
+          description: API keys saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiKeyInfo"
+    delete:
+      operationId: deleteApiKey
+      tags: [api-keys]
+      summary: Delete stored API keys
+      responses:
+        "200":
+          description: API keys deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+
+  /api-keys/verify:
+    post:
+      operationId: verifyApiKey
+      tags: [api-keys]
+      summary: Test the stored API keys against the exchange
+      responses:
+        "200":
+          description: Verification result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiKeyVerifyResult"
+
+  /subscription:
+    get:
+      operationId: getSubscription
+      tags: [subscription]
+      summary: Get current subscription status
+      responses:
+        "200":
+          description: Subscription info
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Subscription"
+    post:
+      operationId: activateSubscription
+      tags: [subscription]
+      summary: Activate a subscription plan (simulated)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActivateSubscriptionBody"
+      responses:
+        "200":
+          description: Subscription activated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Subscription"
+
+  /subscription/cancel:
+    post:
+      operationId: cancelSubscription
+      tags: [subscription]
+      summary: Cancel current subscription
+      responses:
+        "200":
+          description: Subscription cancelled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Subscription"
+
+  /trading/status:
+    get:
+      operationId: getTradingStatus
+      tags: [trading]
+      summary: Get trading on/off status and selected algorithm
+      responses:
+        "200":
+          description: Trading status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TradingStatus"
+
+  /trading/enable:
+    post:
+      operationId: enableTrading
+      tags: [trading]
+      summary: Enable automated trading
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EnableTradingBody"
+      responses:
+        "200":
+          description: Trading enabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TradingStatus"
+        "400":
+          description: Cannot enable (missing API keys or subscription)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /trading/disable:
+    post:
+      operationId: disableTrading
+      tags: [trading]
+      summary: Disable automated trading
+      responses:
+        "200":
+          description: Trading disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TradingStatus"
+
+  /webhook/tradingview:
+    post:
+      operationId: tradingViewWebhook
+      tags: [webhook]
+      summary: Receive TradingView alert webhook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TradingViewPayload"
+      responses:
+        "200":
+          description: Webhook processed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookResult"
+
+  /logs/trades:
+    get:
+      operationId: getTradeLogs
+      tags: [logs]
+      summary: Get paginated trade execution logs
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: Trade logs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TradeLogsResponse"
+
+  /logs/webhooks:
+    get:
+      operationId: getWebhookLogs
+      tags: [logs]
+      summary: Get paginated webhook signal logs
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: Webhook logs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookLogsResponse"
+
+  /dashboard/summary:
+    get:
+      operationId: getDashboardSummary
+      tags: [dashboard]
+      summary: Get aggregated dashboard metrics
+      responses:
+        "200":
+          description: Dashboard summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
+
+  /dashboard/recent-activity:
+    get:
+      operationId: getRecentActivity
+      tags: [dashboard]
+      summary: Get recent trade and webhook activity feed
+      responses:
+        "200":
+          description: Recent activity
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ActivityItem"
+
 components:
   schemas:
     HealthStatus:
@@ -31,6 +392,340 @@ components:
       properties:
         status:
           type: string
-      required:
-        - status
+      required: [status]
 
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+      required: [error]
+
+    MessageResponse:
+      type: object
+      properties:
+        message:
+          type: string
+      required: [message]
+
+    RegisterBody:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+        name:
+          type: string
+      required: [email, password, name]
+
+    LoginBody:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+      required: [email, password]
+
+    AuthResponse:
+      type: object
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        message:
+          type: string
+      required: [user]
+
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+        email:
+          type: string
+        name:
+          type: string
+        isSubscribed:
+          type: boolean
+        tradingEnabled:
+          type: boolean
+        selectedAlgorithm:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, email, name, isSubscribed, tradingEnabled, createdAt]
+
+    UpdateProfileBody:
+      type: object
+      properties:
+        name:
+          type: string
+
+    ApiKeyInfo:
+      type: object
+      properties:
+        hasApiKey:
+          type: boolean
+        maskedApiKey:
+          type: string
+          nullable: true
+        exchange:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+          nullable: true
+      required: [hasApiKey]
+
+    SaveApiKeyBody:
+      type: object
+      properties:
+        apiKey:
+          type: string
+        apiSecret:
+          type: string
+        exchange:
+          type: string
+          default: "delta_exchange"
+      required: [apiKey, apiSecret]
+
+    ApiKeyVerifyResult:
+      type: object
+      properties:
+        valid:
+          type: boolean
+        message:
+          type: string
+        balance:
+          type: string
+          nullable: true
+      required: [valid, message]
+
+    Subscription:
+      type: object
+      properties:
+        isSubscribed:
+          type: boolean
+        plan:
+          type: string
+          nullable: true
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+        activatedAt:
+          type: string
+          format: date-time
+          nullable: true
+      required: [isSubscribed]
+
+    ActivateSubscriptionBody:
+      type: object
+      properties:
+        plan:
+          type: string
+          enum: [basic, pro, enterprise]
+      required: [plan]
+
+    TradingStatus:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        algorithm:
+          type: string
+          nullable: true
+        lastSignalAt:
+          type: string
+          format: date-time
+          nullable: true
+        totalTradesExecuted:
+          type: integer
+      required: [enabled, totalTradesExecuted]
+
+    EnableTradingBody:
+      type: object
+      properties:
+        algorithm:
+          type: string
+          enum: [momentum, mean_reversion, breakout, scalping]
+      required: [algorithm]
+
+    TradingViewPayload:
+      type: object
+      properties:
+        secret:
+          type: string
+        action:
+          type: string
+          enum: [buy, sell]
+        symbol:
+          type: string
+        price:
+          type: number
+        quantity:
+          type: number
+        algorithm:
+          type: string
+        message:
+          type: string
+          nullable: true
+      required: [secret, action, symbol]
+
+    WebhookResult:
+      type: object
+      properties:
+        received:
+          type: boolean
+        tradesExecuted:
+          type: integer
+        errors:
+          type: integer
+        message:
+          type: string
+      required: [received, tradesExecuted, errors]
+
+    TradeLog:
+      type: object
+      properties:
+        id:
+          type: integer
+        userId:
+          type: integer
+        symbol:
+          type: string
+        action:
+          type: string
+        quantity:
+          type: string
+        price:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [success, failed, pending]
+        errorMessage:
+          type: string
+          nullable: true
+        algorithm:
+          type: string
+          nullable: true
+        exchange:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, userId, symbol, action, quantity, status, exchange, createdAt]
+
+    TradeLogsResponse:
+      type: object
+      properties:
+        trades:
+          type: array
+          items:
+            $ref: "#/components/schemas/TradeLog"
+        total:
+          type: integer
+        page:
+          type: integer
+        limit:
+          type: integer
+      required: [trades, total, page, limit]
+
+    WebhookLog:
+      type: object
+      properties:
+        id:
+          type: integer
+        action:
+          type: string
+        symbol:
+          type: string
+        price:
+          type: string
+          nullable: true
+        algorithm:
+          type: string
+          nullable: true
+        usersProcessed:
+          type: integer
+        tradesExecuted:
+          type: integer
+        errors:
+          type: integer
+        rawPayload:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, action, symbol, usersProcessed, tradesExecuted, errors, rawPayload, createdAt]
+
+    WebhookLogsResponse:
+      type: object
+      properties:
+        webhooks:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebhookLog"
+        total:
+          type: integer
+        page:
+          type: integer
+        limit:
+          type: integer
+      required: [webhooks, total, page, limit]
+
+    DashboardSummary:
+      type: object
+      properties:
+        totalTrades:
+          type: integer
+        successfulTrades:
+          type: integer
+        failedTrades:
+          type: integer
+        totalWebhooksReceived:
+          type: integer
+        tradingEnabled:
+          type: boolean
+        hasApiKey:
+          type: boolean
+        isSubscribed:
+          type: boolean
+        selectedAlgorithm:
+          type: string
+          nullable: true
+        lastTradeAt:
+          type: string
+          format: date-time
+          nullable: true
+      required: [totalTrades, successfulTrades, failedTrades, totalWebhooksReceived, tradingEnabled, hasApiKey, isSubscribed]
+
+    ActivityItem:
+      type: object
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [trade, webhook, system]
+        title:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, type, title, description, createdAt]
