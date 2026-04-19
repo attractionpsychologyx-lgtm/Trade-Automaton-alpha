@@ -99,7 +99,7 @@ function PublicFooter() {
               <span className="font-bold font-mono text-sm text-foreground">ALPHARAPID</span>
             </Link>
             <p className="text-xs text-muted-foreground leading-relaxed">
-              Proprietary algo trading software for every major crypto exchange. Connect your account, let our algorithms trade 24/7.
+              SaaS subscription software for automating trade execution on third-party crypto exchanges via official API. Software vendor — not a broker, custodian, or investment advisor.
             </p>
           </div>
           {/* Platform */}
