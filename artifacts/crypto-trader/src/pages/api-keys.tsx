@@ -2,8 +2,29 @@ import { useState } from "react";
 import { useGetApiKey, useSaveApiKey, useDeleteApiKey, useVerifyApiKey, getGetApiKeyQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AppLayout } from "@/components/layout/app-layout";
-import { Key, Shield, Trash2, CheckCircle2, XCircle, ExternalLink } from "lucide-react";
+import { Key, Shield, Trash2, CheckCircle2, XCircle, ExternalLink, Copy, Check, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
+
+const SERVER_IP = "34.83.73.77";
+
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        navigator.clipboard.writeText(text).then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        });
+      }}
+      className="flex items-center gap-1 px-2 py-0.5 text-[11px] rounded border border-primary/30 text-primary hover:bg-primary/10 transition-colors font-mono"
+    >
+      {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+      {copied ? "Copied!" : "Copy"}
+    </button>
+  );
+}
 
 export default function ApiKeysPage() {
   const queryClient = useQueryClient();
@@ -132,17 +153,33 @@ export default function ApiKeysPage() {
             </h2>
           </div>
 
-          <div className="mb-4 p-3 bg-muted/30 border border-border rounded text-xs text-muted-foreground">
-            Get your API keys from{" "}
-            <a
-              href="https://www.delta.exchange"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-primary hover:underline inline-flex items-center gap-1"
-            >
-              Delta Exchange <ExternalLink className="w-3 h-3" />
-            </a>
-            {" "}under Account Settings. Your keys are encrypted with AES-256 before storage.
+          <div className="mb-4 space-y-3">
+            <div className="p-3 bg-muted/30 border border-border rounded text-xs text-muted-foreground">
+              Get your API keys from{" "}
+              <a
+                href="https://www.delta.exchange"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary hover:underline inline-flex items-center gap-1"
+              >
+                Delta Exchange <ExternalLink className="w-3 h-3" />
+              </a>
+              {" "}under Account Settings → API Keys. Your keys are encrypted with AES-256 before storage.
+            </div>
+
+            <div className="p-3 bg-primary/5 border border-primary/20 rounded">
+              <div className="flex items-center gap-1.5 mb-2">
+                <Info className="w-3.5 h-3.5 text-primary" />
+                <span className="text-xs font-semibold text-foreground">Whitelist this IP on Delta Exchange</span>
+              </div>
+              <p className="text-[11px] text-muted-foreground mb-2">
+                When creating your API key on Delta Exchange, enter this IP in the <strong className="text-foreground">Whitelisted IP</strong> field so Delta Exchange allows our server to place trades on your behalf.
+              </p>
+              <div className="flex items-center justify-between bg-background border border-input rounded px-3 py-2">
+                <code className="text-sm font-mono font-semibold text-primary tracking-wider">{SERVER_IP}</code>
+                <CopyButton text={SERVER_IP} />
+              </div>
+            </div>
           </div>
 
           {error && (
