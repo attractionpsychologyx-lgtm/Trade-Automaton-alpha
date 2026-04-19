@@ -51,7 +51,7 @@ export function Sidebar() {
               <Activity className="w-4 h-4 text-primary-foreground" />
             </div>
             <div>
-              <span className="text-sm font-bold text-foreground tracking-tight font-mono">CRYPTOTRADER</span>
+              <span className="text-sm font-bold text-foreground tracking-tight font-mono">ALPHARAPID</span>
               <div className="flex items-center gap-1 mt-0.5">
                 <Circle
                   className={cn(
