@@ -5,8 +5,11 @@ import { requireAuth } from "../middlewares/auth";
 import {
   applyPerformanceOverrides,
   computeEquityCurve,
+  computeShadowEquityCurve,
+  computeShadowStrategyPerformance,
   computeStrategyPerformance,
   listRecentClosedTrades,
+  listShadowRecentClosedTrades,
 } from "../lib/performance";
 
 const router: IRouter = Router();
@@ -48,11 +51,20 @@ router.get("/strategy-performance/:strategyId", requireAuth, async (req, res): P
   }
 
   const { scope, userId } = await resolveScope(req);
-  const computed = await computeStrategyPerformance({ strategyId, userId });
+  let computed = await computeStrategyPerformance({ strategyId, userId });
+  let source: "live" | "signals" = "live";
+  // Fall back to "shadow" performance computed from incoming signals when no
+  // real subscriber trades exist yet — so the page shows the strategy's
+  // theoretical P&L based on alert prices.
+  if (computed.totalTrades === 0) {
+    computed = await computeShadowStrategyPerformance(strategyId);
+    if (computed.totalTrades > 0) source = "signals";
+  }
   const summary = applyPerformanceOverrides(computed, strategy);
 
   res.json({
     scope,
+    source,
     strategy: {
       id: strategy.id,
       name: strategy.name,
@@ -75,24 +87,42 @@ router.get("/strategy-performance/:strategyId/trades", requireAuth, async (req, 
 
   const limit = Math.min(Math.max(Number.parseInt(String(req.query.limit ?? "50"), 10) || 50, 1), 200);
   const { scope, userId } = await resolveScope(req);
-  const trades = await listRecentClosedTrades(strategyId, userId, limit);
+  const live = await listRecentClosedTrades(strategyId, userId, limit);
+  let source: "live" | "signals" = "live";
+  let mapped = live.map((t) => ({
+    id: String(t.id),
+    symbol: t.symbol,
+    side: t.side,
+    quantity: Number(t.quantity),
+    entryPrice: Number(t.entryPrice),
+    exitPrice: t.exitPrice != null ? Number(t.exitPrice) : null,
+    pnl: t.pnl != null ? Number(t.pnl) : null,
+    pnlPercent: t.pnlPercent != null ? Number(t.pnlPercent) : null,
+    entryAt: t.entryAt,
+    exitAt: t.exitAt,
+    exchange: t.exchange,
+  }));
+  if (mapped.length === 0) {
+    const shadow = await listShadowRecentClosedTrades(strategyId, limit);
+    if (shadow.length > 0) {
+      source = "signals";
+      mapped = shadow.map((t) => ({
+        id: t.id,
+        symbol: t.symbol,
+        side: t.side,
+        quantity: t.quantity,
+        entryPrice: t.entryPrice,
+        exitPrice: t.exitPrice,
+        pnl: t.pnl,
+        pnlPercent: t.pnlPercent,
+        entryAt: t.entryAt,
+        exitAt: t.exitAt,
+        exchange: t.exchange,
+      }));
+    }
+  }
 
-  res.json({
-    scope,
-    trades: trades.map((t) => ({
-      id: t.id,
-      symbol: t.symbol,
-      side: t.side,
-      quantity: Number(t.quantity),
-      entryPrice: Number(t.entryPrice),
-      exitPrice: t.exitPrice != null ? Number(t.exitPrice) : null,
-      pnl: t.pnl != null ? Number(t.pnl) : null,
-      pnlPercent: t.pnlPercent != null ? Number(t.pnlPercent) : null,
-      entryAt: t.entryAt,
-      exitAt: t.exitAt,
-      exchange: t.exchange,
-    })),
-  });
+  res.json({ scope, source, trades: mapped });
 });
 
 /** Equity curve for the strategy chart. */
@@ -104,8 +134,16 @@ router.get("/strategy-performance/:strategyId/equity-curve", requireAuth, async 
   }
 
   const { scope, userId } = await resolveScope(req);
-  const points = await computeEquityCurve(strategyId, userId);
-  res.json({ scope, points });
+  let points = await computeEquityCurve(strategyId, userId);
+  let source: "live" | "signals" = "live";
+  if (points.length === 0) {
+    const shadow = await computeShadowEquityCurve(strategyId);
+    if (shadow.length > 0) {
+      source = "signals";
+      points = shadow;
+    }
+  }
+  res.json({ scope, source, points });
 });
 
 /**

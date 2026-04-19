@@ -7,7 +7,7 @@
  *                                 returned by the /api/strategy-performance endpoints.
  */
 import { and, asc, desc, eq, sql } from "drizzle-orm";
-import { db, tradesTable, type Strategy, type Trade } from "@workspace/db";
+import { db, tradesTable, webhookLogsTable, type Strategy, type Trade } from "@workspace/db";
 import { logger } from "./logger";
 
 type TradeAction = "buy" | "sell";
@@ -239,6 +239,198 @@ export async function computeStrategyPerformance(filters: PerformanceFilters): P
     maxDrawdown,
     maxDrawdownPercent: maxDrawdownPct,
   };
+}
+
+/**
+ * Compute "shadow" performance for a strategy directly from its incoming
+ * webhook signals (independent of any user actually executing them).
+ *
+ * This lets the strategy performance page populate even when nobody is
+ * subscribed yet — admins can see how the strategy *would have* performed
+ * based on the alert prices TradingView sent.
+ *
+ * Pairing is per-symbol, in chronological order: the first signal opens a
+ * position, an opposite-side signal closes it (and immediately opens a new
+ * one in the new direction). Same-side signals on an open position are
+ * ignored (no stacking, mirrors `upsertTradeFromExecution`).
+ */
+export interface ShadowClosedTrade {
+  id: string;          // synthetic id (e.g. "sig-12-15")
+  symbol: string;
+  side: "long" | "short";
+  quantity: number;
+  entryPrice: number;
+  exitPrice: number;
+  pnl: number;
+  pnlPercent: number;
+  entryAt: Date;
+  exitAt: Date;
+  exchange: string;
+}
+
+interface ShadowResult {
+  closed: ShadowClosedTrade[];
+  open: number;
+}
+
+async function computeShadowTrades(strategyId: number): Promise<ShadowResult> {
+  const signals = await db
+    .select({
+      id: webhookLogsTable.id,
+      action: webhookLogsTable.action,
+      symbol: webhookLogsTable.symbol,
+      price: webhookLogsTable.price,
+      createdAt: webhookLogsTable.createdAt,
+    })
+    .from(webhookLogsTable)
+    .where(eq(webhookLogsTable.strategyId, strategyId))
+    .orderBy(asc(webhookLogsTable.createdAt));
+
+  // Per-symbol open position so flips pair correctly across multiple symbols.
+  const openBySymbol = new Map<
+    string,
+    { side: "long" | "short"; entryPrice: number; entryAt: Date; entrySignalId: number }
+  >();
+  const closed: ShadowClosedTrade[] = [];
+
+  for (const sig of signals) {
+    const action = sig.action.toLowerCase();
+    if (action !== "buy" && action !== "sell") continue;
+    const price = sig.price != null ? Number(sig.price) : NaN;
+    if (!Number.isFinite(price) || price <= 0) continue;
+
+    const desiredSide: "long" | "short" = action === "buy" ? "long" : "short";
+    const closingSide: "long" | "short" = desiredSide === "long" ? "short" : "long";
+    const open = openBySymbol.get(sig.symbol);
+
+    if (open) {
+      if (open.side === closingSide) {
+        const qty = 1; // shadow trades use unit quantity
+        const pnl = open.side === "long" ? (price - open.entryPrice) * qty : (open.entryPrice - price) * qty;
+        const notional = open.entryPrice * qty;
+        const pnlPct = notional > 0 ? (pnl / notional) * 100 : 0;
+        closed.push({
+          id: `sig-${open.entrySignalId}-${sig.id}`,
+          symbol: sig.symbol,
+          side: open.side,
+          quantity: qty,
+          entryPrice: open.entryPrice,
+          exitPrice: price,
+          pnl,
+          pnlPercent: pnlPct,
+          entryAt: open.entryAt,
+          exitAt: sig.createdAt,
+          exchange: "shadow",
+        });
+        openBySymbol.delete(sig.symbol);
+        // Same-bar flip: open the new direction immediately.
+        openBySymbol.set(sig.symbol, {
+          side: desiredSide,
+          entryPrice: price,
+          entryAt: sig.createdAt,
+          entrySignalId: sig.id,
+        });
+        continue;
+      }
+      // Same-side signal on an already-open shadow position — skip.
+      continue;
+    }
+
+    openBySymbol.set(sig.symbol, {
+      side: desiredSide,
+      entryPrice: price,
+      entryAt: sig.createdAt,
+      entrySignalId: sig.id,
+    });
+  }
+
+  return { closed, open: openBySymbol.size };
+}
+
+function summariseClosed(
+  closed: Array<{ pnl: number }>,
+  openCount: number,
+): PerformanceSummary {
+  if (closed.length === 0) {
+    return {
+      totalTrades: openCount,
+      openTrades: openCount,
+      closedTrades: 0,
+      winningTrades: 0,
+      losingTrades: 0,
+      breakEvenTrades: 0,
+      winRate: 0,
+      totalPnl: 0,
+      averagePnl: 0,
+      bestTradePnl: 0,
+      worstTradePnl: 0,
+      maxDrawdown: 0,
+      maxDrawdownPercent: 0,
+    };
+  }
+
+  let totalPnl = 0;
+  let winning = 0, losing = 0, breakEven = 0;
+  let best = -Infinity, worst = Infinity;
+  let runningEquity = 0, peakEquity = 0;
+  let maxDrawdown = 0, maxDrawdownPct = 0;
+
+  for (const t of closed) {
+    const pnl = t.pnl;
+    totalPnl += pnl;
+    if (pnl > 0) winning++;
+    else if (pnl < 0) losing++;
+    else breakEven++;
+    if (pnl > best) best = pnl;
+    if (pnl < worst) worst = pnl;
+    runningEquity += pnl;
+    if (runningEquity > peakEquity) peakEquity = runningEquity;
+    const dd = peakEquity - runningEquity;
+    if (dd > maxDrawdown) {
+      maxDrawdown = dd;
+      maxDrawdownPct = peakEquity > 0 ? (dd / peakEquity) * 100 : 0;
+    }
+  }
+
+  return {
+    totalTrades: closed.length + openCount,
+    openTrades: openCount,
+    closedTrades: closed.length,
+    winningTrades: winning,
+    losingTrades: losing,
+    breakEvenTrades: breakEven,
+    winRate: (winning / closed.length) * 100,
+    totalPnl,
+    averagePnl: totalPnl / closed.length,
+    bestTradePnl: best === -Infinity ? 0 : best,
+    worstTradePnl: worst === Infinity ? 0 : worst,
+    maxDrawdown,
+    maxDrawdownPercent: maxDrawdownPct,
+  };
+}
+
+export async function computeShadowStrategyPerformance(strategyId: number): Promise<PerformanceSummary> {
+  const { closed, open } = await computeShadowTrades(strategyId);
+  return summariseClosed(closed, open);
+}
+
+export async function computeShadowEquityCurve(
+  strategyId: number,
+): Promise<Array<{ t: string; pnl: number; cumulative: number }>> {
+  const { closed } = await computeShadowTrades(strategyId);
+  let cum = 0;
+  return closed.map((t) => {
+    cum += t.pnl;
+    return { t: t.exitAt.toISOString(), pnl: t.pnl, cumulative: cum };
+  });
+}
+
+export async function listShadowRecentClosedTrades(
+  strategyId: number,
+  limit = 50,
+): Promise<ShadowClosedTrade[]> {
+  const { closed } = await computeShadowTrades(strategyId);
+  return closed.slice(-limit).reverse();
 }
 
 /**
