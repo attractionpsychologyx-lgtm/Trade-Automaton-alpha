@@ -3,8 +3,8 @@ import { Link } from "wouter";
 import { PublicLayout } from "@/components/layout/public-layout";
 import {
   Zap, Shield, TrendingUp, ArrowRight, CheckCircle2, Key,
-  Webhook, BarChart2, Clock, Users, Activity, Star,
-  ChevronDown, IndianRupee, DollarSign, Bot,
+  Webhook, BarChart2, Globe, Activity, Star,
+  ChevronDown, IndianRupee, DollarSign, Bot, Cpu,
 } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
@@ -23,44 +23,44 @@ interface ApiPlan {
 
 const FEATURES = [
   {
-    icon: Bot,
-    title: "Fully Automated Trading",
-    description: "Set it and forget it. ALPHARAPID executes trades 24/7 based on real TradingView signals — no manual intervention needed.",
+    icon: Cpu,
+    title: "Proprietary Algorithms",
+    description: "Powered by ALPHARAPID's in-house quantitative algorithms — back-tested across years of market data and refined for live conditions. No third-party signals.",
     color: "text-primary",
     bg: "bg-primary/10",
   },
   {
-    icon: Webhook,
-    title: "TradingView Webhooks",
-    description: "Strategies on TradingView fire alerts that hit our server in milliseconds, triggering precise trades on Delta Exchange.",
+    icon: Bot,
+    title: "Fully Automated 24/7",
+    description: "Set it once and forget it. Our algos scan the markets around the clock and execute trades on your behalf with sub-second latency — no manual effort needed.",
     color: "text-blue-400",
     bg: "bg-blue-500/10",
   },
   {
+    icon: Globe,
+    title: "Works With All Major Exchanges",
+    description: "Connect Binance, Bybit, OKX, Kraken, Coinbase, MEXC, BitMEX, KuCoin, Delta, and more. One platform, every exchange, one unified dashboard.",
+    color: "text-cyan-400",
+    bg: "bg-cyan-500/10",
+  },
+  {
     icon: Shield,
     title: "Bank-Grade Security",
-    description: "AES-256 encrypted API keys, IP whitelisting, and read-only permissions mean your funds are never at risk from us.",
+    description: "AES-256 encrypted API keys, IP whitelisting, and trade-only permissions. Your funds never leave your exchange — we have zero withdrawal access.",
     color: "text-green-400",
     bg: "bg-green-500/10",
   },
   {
-    icon: TrendingUp,
-    title: "Follow Pro Strategies",
-    description: "Subscribe to the owner's battle-tested trading strategies. When they trade, you trade — automatically and instantly.",
-    color: "text-amber-400",
-    bg: "bg-amber-500/10",
-  },
-  {
     icon: BarChart2,
     title: "Real-Time Monitoring",
-    description: "Live trade logs, webhook logs, P&L tracking, and portfolio balance — everything in one clean dashboard.",
+    description: "Live trade logs, signal logs, P&L tracking, and portfolio analytics — every action our algo takes on your account is visible in one clean dashboard.",
     color: "text-purple-400",
     bg: "bg-purple-500/10",
   },
   {
     icon: Key,
-    title: "Non-Custodial",
-    description: "We never hold your funds. API keys are encrypted and only used for trading — you remain in full control of your assets.",
+    title: "100% Non-Custodial",
+    description: "We never hold your funds. Your money stays in your exchange wallet at all times — you remain in full control of your assets, period.",
     color: "text-red-400",
     bg: "bg-red-500/10",
   },
@@ -70,47 +70,51 @@ const STEPS = [
   {
     num: "01",
     icon: Key,
-    title: "Connect Delta Exchange",
-    desc: "Create an API key on Delta Exchange India, whitelist our server IP, and add your keys to ALPHARAPID in under 2 minutes.",
+    title: "Connect Your Exchange",
+    desc: "Create a trade-only API key on any supported exchange (Binance, Bybit, OKX, Kraken, Delta, and more), whitelist our server IP, and add it to ALPHARAPID in under 2 minutes.",
   },
   {
     num: "02",
     icon: Star,
     title: "Choose a Plan",
-    desc: "Pick a subscription plan that fits your trading volume. Pay securely via UPI, bank transfer, or international payment methods.",
+    desc: "Pick a subscription plan that fits your trading volume. Pay securely via card, UPI, bank transfer, PayPal, or crypto. Cancel any time.",
   },
   {
     num: "03",
     icon: Zap,
-    title: "Trade Automatically",
-    desc: "Enable auto-trading and relax. Every time a strategy fires, ALPHARAPID executes the trade on your account — 24/7, no breaks.",
+    title: "Let the Algo Trade",
+    desc: "Switch on auto-trading and relax. Our proprietary algorithms execute precisely-timed trades on your account, 24/7 — no human intervention required.",
   },
 ];
 
 const FAQS = [
   {
+    q: "What is ALPHARAPID?",
+    a: "ALPHARAPID is a fully-automated algorithmic crypto trading platform. We build, run, and maintain our own quantitative strategies — when our algorithm fires a signal, it executes the corresponding trade on every subscribed user's exchange account in milliseconds.",
+  },
+  {
+    q: "Which exchanges does ALPHARAPID support?",
+    a: "ALPHARAPID is exchange-agnostic. We integrate with all major centralized crypto exchanges including Binance, Bybit, OKX, Kraken, Coinbase, MEXC, BitMEX, KuCoin, Delta, Bitget, and more. You bring your exchange account — we bring the algorithm.",
+  },
+  {
+    q: "Whose strategy is this — am I copy-trading someone?",
+    a: "No. ALPHARAPID is not a copy-trading service and you are not following an individual trader. We run our own proprietary in-house algorithms that have been developed, back-tested, and refined by our quantitative team. Every trade you take is generated by our algo, not by a human.",
+  },
+  {
     q: "Is ALPHARAPID safe to use?",
-    a: "Yes. Your API keys are encrypted with AES-256. We only request Read and Trade permissions — never Withdraw. Our server IP is whitelisted on Delta Exchange, so only our server can use your keys. You remain in full custody of your funds at all times.",
-  },
-  {
-    q: "What exchanges does ALPHARAPID support?",
-    a: "Currently, ALPHARAPID supports Delta Exchange India. We chose Delta Exchange for its reliability, low fees, and excellent API support for automated trading.",
-  },
-  {
-    q: "How does the strategy work?",
-    a: "The platform owner runs strategies on TradingView that generate alerts via webhooks. When an alert fires, ALPHARAPID immediately executes the corresponding trade (buy/sell) on all subscribed users' accounts.",
+    a: "Yes. Your API keys are encrypted with AES-256 before storage. We only request Read and Trade permissions — never Withdrawal access. Our server's IP is whitelisted on your exchange so only our verified server can use your keys. You remain in full custody of your funds at all times.",
   },
   {
     q: "Can I lose money?",
-    a: "Yes. Cryptocurrency trading always involves risk of loss. ALPHARAPID automates the execution of strategies but does not guarantee profits. Only trade with funds you can afford to lose. Past strategy performance does not guarantee future results.",
+    a: "Yes. All cryptocurrency trading involves risk of loss, and algorithmic trading is no exception. ALPHARAPID automates execution but does not guarantee profits. Only trade with funds you can afford to lose. Past algorithm performance does not guarantee future results.",
   },
   {
     q: "What payment methods are accepted?",
-    a: "We accept multiple payment methods including Razorpay, PayU, Stripe, PayPal, and multiple crypto payment gateways like NOWPayments and Binance Pay. All payments are securely processed and verified by our team.",
+    a: "We accept Stripe, PayPal, Razorpay, PayU, UPI, bank transfer, and multiple crypto payment options including NOWPayments and Binance Pay. All payments are securely processed and your subscription is activated automatically.",
   },
   {
     q: "What happens when my subscription expires?",
-    a: "When your subscription expires, auto-trading is paused. Your account data and settings are preserved. Simply renew your plan to resume automated trading. You won't lose any historical data.",
+    a: "When your subscription expires, auto-trading is paused but your account, settings, and historical data are preserved. Simply renew your plan to resume automated trading immediately — nothing is lost.",
   },
 ];
 
@@ -162,16 +166,17 @@ export default function HomePage() {
         <div className="max-w-4xl mx-auto text-center relative">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-primary/10 border border-primary/25 text-xs text-primary font-medium mb-8">
             <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
-            Automated Crypto Trading — Delta Exchange India
+            Proprietary Algo Trading · Works With Every Major Exchange
           </div>
 
           <h1 className="text-5xl sm:text-6xl md:text-7xl font-extrabold text-foreground mb-6 leading-[1.05] tracking-tight">
-            Trade smarter,<br />
-            <span className="text-primary">automatically</span>
+            Algo trading,<br />
+            <span className="text-primary">on autopilot.</span>
           </h1>
 
           <p className="text-lg sm:text-xl text-muted-foreground max-w-2xl mx-auto mb-10 leading-relaxed">
-            ALPHARAPID connects to your Delta Exchange account and executes the owner's TradingView strategies automatically — 24/7, with no manual effort from you.
+            ALPHARAPID runs its own proprietary trading algorithms on your exchange account 24/7.
+            Connect Binance, Bybit, OKX, Kraken, Delta or any major exchange — our algo does the trading, you keep the profits.
           </p>
 
           <div className="flex flex-col sm:flex-row gap-3 justify-center mb-16">
@@ -186,9 +191,9 @@ export default function HomePage() {
           {/* Stats */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 max-w-2xl mx-auto">
             {[
-              { value: "24/7", label: "Automated Trading" },
-              { value: "< 1s", label: "Trade Execution" },
-              { value: "AES-256", label: "Encryption" },
+              { value: "24/7", label: "Algo Trading" },
+              { value: "10+", label: "Exchanges Supported" },
+              { value: "AES-256", label: "Key Encryption" },
               { value: "100%", label: "Non-Custodial" },
             ].map(({ value, label }) => (
               <div key={label} className="border border-border bg-card/60 rounded-xl px-4 py-4 backdrop-blur-sm">
@@ -200,8 +205,25 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* ── EXCHANGES STRIP ──────────────────────────────────────────────── */}
+      <section className="py-10 px-4 sm:px-6 border-y border-border bg-card/30">
+        <div className="max-w-5xl mx-auto text-center">
+          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-5">
+            Plug ALPHARAPID into the exchange you already use
+          </p>
+          <div className="flex flex-wrap justify-center items-center gap-x-8 gap-y-3 text-sm sm:text-base font-semibold text-foreground/80">
+            {["Binance", "Bybit", "OKX", "Kraken", "Coinbase", "MEXC", "BitMEX", "KuCoin", "Delta", "Bitget"].map(name => (
+              <span key={name} className="hover:text-primary transition-colors">{name}</span>
+            ))}
+          </div>
+          <p className="text-[11px] text-muted-foreground/70 mt-4">
+            More integrations added regularly. Don't see yours? <Link href="/contact" className="text-primary hover:underline">Request an exchange →</Link>
+          </p>
+        </div>
+      </section>
+
       {/* ── HOW IT WORKS ─────────────────────────────────────────────────── */}
-      <section className="py-20 px-4 sm:px-6 bg-card/30 border-y border-border">
+      <section className="py-20 px-4 sm:px-6">
         <div className="max-w-5xl mx-auto">
           <div className="text-center mb-12">
             <p className="text-xs font-semibold text-primary uppercase tracking-widest mb-3">Simple Setup</p>
@@ -235,7 +257,7 @@ export default function HomePage() {
       </section>
 
       {/* ── FEATURES ─────────────────────────────────────────────────────── */}
-      <section className="py-20 px-4 sm:px-6" id="features">
+      <section className="py-20 px-4 sm:px-6 bg-card/30 border-y border-border" id="features">
         <div className="max-w-5xl mx-auto">
           <div className="text-center mb-14">
             <p className="text-xs font-semibold text-primary uppercase tracking-widest mb-3">Why ALPHARAPID</p>
@@ -259,7 +281,7 @@ export default function HomePage() {
       </section>
 
       {/* ── PRICING ──────────────────────────────────────────────────────── */}
-      <section className="py-20 px-4 sm:px-6 bg-card/30 border-y border-border" id="pricing">
+      <section className="py-20 px-4 sm:px-6" id="pricing">
         <div className="max-w-4xl mx-auto">
           <div className="text-center mb-12">
             <p className="text-xs font-semibold text-primary uppercase tracking-widest mb-3">Pricing</p>
@@ -351,7 +373,7 @@ export default function HomePage() {
       </section>
 
       {/* ── TRUST ────────────────────────────────────────────────────────── */}
-      <section className="py-20 px-4 sm:px-6">
+      <section className="py-20 px-4 sm:px-6 bg-card/30 border-y border-border">
         <div className="max-w-3xl mx-auto">
           <div className="text-center mb-12">
             <p className="text-xs font-semibold text-primary uppercase tracking-widest mb-3">Trust & Security</p>
@@ -359,9 +381,9 @@ export default function HomePage() {
           </div>
           <div className="grid sm:grid-cols-3 gap-4">
             {[
-              { icon: Shield, title: "AES-256 Encryption", desc: "API keys are encrypted before storage using military-grade encryption." },
-              { icon: Key, title: "No Withdrawal Access", desc: "We only request Read + Trade permissions. Withdrawals are always blocked." },
-              { icon: Activity, title: "IP Whitelisted", desc: "Only our verified server IP can use your API key on Delta Exchange." },
+              { icon: Shield, title: "AES-256 Encryption", desc: "API keys are encrypted before storage using military-grade encryption — even we cannot read them in plain text." },
+              { icon: Key, title: "No Withdrawal Access", desc: "We only request Read + Trade permissions on your exchange. Withdrawals are always blocked at the API level." },
+              { icon: Activity, title: "IP Whitelisted", desc: "Only our verified server IP is allowed to use your API key on your exchange — no one else can act on your behalf." },
             ].map(({ icon: Icon, title, desc }) => (
               <div key={title} className="border border-border bg-card rounded-2xl p-5 text-center">
                 <div className="w-12 h-12 rounded-xl bg-green-500/10 flex items-center justify-center mx-auto mb-4">
@@ -400,10 +422,10 @@ export default function HomePage() {
         </div>
         <div className="max-w-2xl mx-auto text-center relative">
           <h2 className="text-4xl sm:text-5xl font-extrabold text-foreground mb-5 tracking-tight">
-            Ready to trade on<br /><span className="text-primary">autopilot?</span>
+            Ready to put your trading on<br /><span className="text-primary">autopilot?</span>
           </h2>
           <p className="text-muted-foreground text-lg mb-8">
-            Join ALPHARAPID today. Connect your Delta Exchange account, choose a plan, and start automated trading in minutes.
+            Join ALPHARAPID today. Connect any major exchange, choose a plan, and let our proprietary algorithms trade for you in minutes.
           </p>
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
             <Link href="/register" className="inline-flex items-center justify-center gap-2 px-8 py-3.5 bg-primary hover:bg-primary/90 text-primary-foreground text-base font-semibold rounded-xl transition-colors shadow-xl shadow-primary/30">
