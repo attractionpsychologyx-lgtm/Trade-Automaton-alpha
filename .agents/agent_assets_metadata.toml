@@ -6,3 +6,9 @@ id = "R3WCn2DWG0FLr6OUOg9Gf"
 uri = "file://exports/alpharapid-deploy.tar.gz"
 type = "unspecified"
 title = "ALPHARAPID — Full Deployment Package (4.2 MB)"
+
+[[outputs]]
+id = "phaC4hrV8M9zx3KuJd_Yy"
+uri = "file://exports/alpharapid.tar.gz"
+type = "unspecified"
+title = "ALPHARAPID — full project archive"
