@@ -71,6 +71,20 @@ export const GetCurrentUserResponse = zod.object({
 });
 
 /**
+ * @summary Change password (logged in)
+ */
+export const changePasswordBodyNewPasswordMin = 8;
+
+export const ChangePasswordBody = zod.object({
+  currentPassword: zod.string(),
+  newPassword: zod.string().min(changePasswordBodyNewPasswordMin),
+});
+
+export const ChangePasswordResponse = zod.object({
+  message: zod.string(),
+});
+
+/**
  * @summary Update user profile
  */
 export const UpdateUserProfileBody = zod.object({

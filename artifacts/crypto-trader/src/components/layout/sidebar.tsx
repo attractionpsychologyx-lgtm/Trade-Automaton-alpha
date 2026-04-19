@@ -17,6 +17,7 @@ import {
   Circle,
   Shield,
   Receipt,
+  Settings,
   X,
 } from "lucide-react";
 import { NotificationBell } from "./notification-bell";
@@ -30,6 +31,7 @@ const navItems = [
   { path: "/billing", label: "Billing", icon: Receipt },
   { path: "/logs/trades", label: "Trade Logs", icon: BarChart2 },
   { path: "/logs/webhooks", label: "Webhook Logs", icon: Webhook },
+  { path: "/settings", label: "Settings", icon: Settings },
 ];
 
 interface SidebarProps {

@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { db, usersTable } from "@workspace/db";
 import { LoginUserBody } from "@workspace/api-zod";
 import { sendVerificationEmail, sendPasswordResetEmail } from "../lib/emailService";
+import { requireAuth } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
@@ -248,6 +249,46 @@ router.get("/auth/me", async (req, res): Promise<void> => {
     selectedAlgorithm: user.selectedAlgorithm,
     createdAt: user.createdAt,
   });
+});
+
+router.post("/auth/change-password", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session.userId!;
+  const { currentPassword, newPassword } = req.body as {
+    currentPassword?: string;
+    newPassword?: string;
+  };
+
+  if (!currentPassword || !newPassword) {
+    res.status(400).json({ error: "Missing fields", message: "Current and new password are required" });
+    return;
+  }
+  if (newPassword.length < 8) {
+    res.status(400).json({ error: "Weak password", message: "New password must be at least 8 characters" });
+    return;
+  }
+  if (currentPassword === newPassword) {
+    res.status(400).json({ error: "Same password", message: "New password must be different from current password" });
+    return;
+  }
+
+  const [user] = await db.select().from(usersTable).where(eq(usersTable.id, userId)).limit(1);
+  if (!user) {
+    res.status(404).json({ error: "Not found", message: "User not found" });
+    return;
+  }
+
+  const valid = await bcrypt.compare(currentPassword, user.passwordHash);
+  if (!valid) {
+    res.status(401).json({ error: "Wrong password", message: "Current password is incorrect" });
+    return;
+  }
+
+  const passwordHash = await bcrypt.hash(newPassword, 10);
+  await db.update(usersTable)
+    .set({ passwordHash, passwordResetToken: null, passwordResetExpiry: null })
+    .where(eq(usersTable.id, userId));
+
+  res.json({ message: "Password changed successfully" });
 });
 
 router.post("/auth/forgot-password", async (req, res): Promise<void> => {

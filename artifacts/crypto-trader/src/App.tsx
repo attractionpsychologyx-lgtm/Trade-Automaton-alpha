@@ -28,6 +28,7 @@ import AdminEmailPage from "@/pages/admin/email";
 import AdminBillingPage from "@/pages/admin/billing";
 import AdminCouponsPage from "@/pages/admin/coupons";
 import BillingPage from "@/pages/billing";
+import SettingsPage from "@/pages/settings";
 import HomePage from "@/pages/home";
 import ContactPage from "@/pages/contact";
 import TermsPage from "@/pages/terms";
@@ -90,6 +91,7 @@ function Router() {
       <Route path="/admin/billing" component={AdminBillingPage} />
       <Route path="/admin/coupons" component={AdminCouponsPage} />
       <Route path="/billing" component={BillingPage} />
+      <Route path="/settings" component={SettingsPage} />
       <Route component={NotFound} />
     </Switch>
   );

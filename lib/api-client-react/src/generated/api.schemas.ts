@@ -55,6 +55,16 @@ export interface UpdateProfileBody {
   name?: string;
 }
 
+export interface ChangePasswordBody {
+  currentPassword: string;
+  /** @minLength 8 */
+  newPassword: string;
+}
+
+export interface ChangePasswordResponse {
+  message: string;
+}
+
 export interface ApiKeyInfo {
   hasApiKey: boolean;
   maskedApiKey?: string | null;
