@@ -5,7 +5,7 @@ const resend = process.env.RESEND_API_KEY
   ? new Resend(process.env.RESEND_API_KEY)
   : null;
 
-const FROM_EMAIL = "ALPHARAPID <noreply@alpharapid.com>";
+const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || "ALPHARAPID <onboarding@resend.dev>";
 const APP_URL = process.env.NODE_ENV === "production"
   ? "https://alpharapid.com"
   : `http://localhost:${process.env.PORT ?? 3000}`;
