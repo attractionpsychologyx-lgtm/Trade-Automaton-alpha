@@ -5,6 +5,7 @@ import { Toaster as SonnerToaster } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/lib/auth-context";
 import LoginPage from "@/pages/login";
+import RegisterPage from "@/pages/register";
 import DashboardPage from "@/pages/dashboard";
 import ApiKeysPage from "@/pages/api-keys";
 import SubscriptionPage from "@/pages/subscription";
@@ -34,7 +35,7 @@ function Router() {
     <Switch>
       <Route path="/" component={() => <Redirect to="/dashboard" />} />
       <Route path="/login" component={LoginPage} />
-      <Route path="/register" component={() => <Redirect to="/login" />} />
+      <Route path="/register" component={RegisterPage} />
       <Route path="/dashboard" component={DashboardPage} />
       <Route path="/api-keys" component={ApiKeysPage} />
       <Route path="/subscription" component={SubscriptionPage} />
