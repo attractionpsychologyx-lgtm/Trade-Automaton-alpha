@@ -223,21 +223,14 @@ interface AdminUserAccountsRow {
   monthly: MonthlyBucket[];
 }
 
-router.get("/admin/users/:userId/accounts", requireAdmin, async (req, res): Promise<void> => {
-  const userId = Number.parseInt(String(req.params.userId), 10);
-  if (!Number.isFinite(userId) || userId <= 0) {
-    res.status(400).json({ message: "Invalid user id" });
-    return;
-  }
-
+async function buildAccountsForUser(userId: number, months: number): Promise<AdminUserAccountsRow[]> {
   const keys = await db
     .select()
     .from(apiKeysTable)
     .where(eq(apiKeysTable.userId, userId))
     .orderBy(desc(apiKeysTable.createdAt));
 
-  const months = 6;
-  const out: AdminUserAccountsRow[] = await Promise.all(keys.map(async (k) => {
+  return Promise.all(keys.map(async (k) => {
     const trades = await db
       .select({ pnl: tradesTable.pnl, status: tradesTable.status, exitAt: tradesTable.exitAt })
       .from(tradesTable)
@@ -307,11 +300,23 @@ router.get("/admin/users/:userId/accounts", requireAdmin, async (req, res): Prom
       monthly,
     };
   }));
+}
 
-  // Use sql tag to keep import warning at bay
+router.get("/admin/users/:userId/accounts", requireAdmin, async (req, res): Promise<void> => {
+  const userId = Number.parseInt(String(req.params.userId), 10);
+  if (!Number.isFinite(userId) || userId <= 0) {
+    res.status(400).json({ message: "Invalid user id" });
+    return;
+  }
+  const accounts = await buildAccountsForUser(userId, 6);
   void sql;
+  res.json({ userId, accounts });
+});
 
-  res.json({ userId, accounts: out });
+router.get("/my/accounts/performance", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session.userId!;
+  const accounts = await buildAccountsForUser(userId, 6);
+  res.json({ userId, accounts });
 });
 
 export default router;

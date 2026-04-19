@@ -23,7 +23,201 @@ import {
   ArrowDownRight,
   Mail,
   AlertCircle,
+  Sparkles,
+  ChevronRight,
 } from "lucide-react";
+import { ResponsiveContainer, BarChart, Bar, Cell, XAxis, Tooltip, ReferenceLine } from "recharts";
+
+interface MyAccountMonthly { month: string; pnl: number; trades: number; wins: number; losses: number }
+interface MyAccount {
+  id: number;
+  label: string | null;
+  exchange: string;
+  maskedApiKey: string;
+  balance: { available: boolean; usd: number | null; display: string | null; message: string };
+  lifetime: { totalTrades: number; closedTrades: number; wins: number; losses: number; totalPnl: number; winRate: number };
+  monthly: MyAccountMonthly[];
+}
+interface MyAccountsResponse { userId: number; accounts: MyAccount[] }
+
+function fmtMoney(n: number) { return `${n < 0 ? "-" : ""}$${Math.abs(n).toFixed(2)}`; }
+function monthShort(m: string) {
+  const [y, mo] = m.split("-").map(Number);
+  return new Date(Date.UTC(y, mo - 1, 1)).toLocaleString("en-US", { month: "short" });
+}
+
+function AccountSpotlightCard({ acct, index }: { acct: MyAccount; index: number }) {
+  const positive = acct.lifetime.totalPnl >= 0;
+  const hasTrades = acct.monthly.some(m => m.trades > 0);
+  return (
+    <Link href={`/accounts/${acct.id}/performance`}>
+      <div className={cn(
+        "group relative rounded-xl border-2 p-5 cursor-pointer transition-all hover:scale-[1.01] hover:shadow-lg overflow-hidden",
+        positive
+          ? "border-green-500/30 bg-gradient-to-br from-green-500/10 via-card to-card hover:border-green-500/50 hover:shadow-green-500/10"
+          : acct.lifetime.closedTrades === 0
+            ? "border-primary/30 bg-gradient-to-br from-primary/5 via-card to-card hover:border-primary/50"
+            : "border-red-500/30 bg-gradient-to-br from-red-500/10 via-card to-card hover:border-red-500/50 hover:shadow-red-500/10",
+      )}>
+        <div className="absolute top-3 right-3 text-[10px] uppercase tracking-wider text-muted-foreground/70 font-medium opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
+          View details <ChevronRight className="w-3 h-3" />
+        </div>
+
+        <div className="flex items-start gap-3 mb-4">
+          <div className={cn(
+            "w-10 h-10 rounded-lg flex items-center justify-center shrink-0 font-bold text-sm",
+            positive ? "bg-green-500/20 text-green-400" : "bg-primary/20 text-primary"
+          )}>
+            #{index + 1}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-foreground truncate">
+              {acct.label || `Account ${index + 1}`}
+            </p>
+            <p className="text-[11px] text-muted-foreground font-mono truncate">
+              {acct.exchange} · {acct.maskedApiKey}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-3 mb-4">
+          <div>
+            <div className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-muted-foreground mb-1">
+              <Wallet className="w-3 h-3" /> Funds
+            </div>
+            <p className="text-sm font-bold text-foreground truncate" title={acct.balance.message}>
+              {acct.balance.available
+                ? acct.balance.display
+                : <span className="text-xs text-muted-foreground font-normal">N/A</span>}
+            </p>
+          </div>
+          <div>
+            <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1">P&L</p>
+            <p className={cn(
+              "text-base font-bold flex items-center gap-1",
+              positive ? "text-green-400" : "text-red-400"
+            )}>
+              {positive ? <ArrowUpRight className="w-3.5 h-3.5" /> : <ArrowDownRight className="w-3.5 h-3.5" />}
+              {fmtMoney(acct.lifetime.totalPnl)}
+            </p>
+          </div>
+          <div>
+            <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1">Win Rate</p>
+            <p className="text-base font-bold text-foreground">{acct.lifetime.winRate.toFixed(0)}%</p>
+            <p className="text-[10px] text-muted-foreground">
+              {acct.lifetime.wins}W / {acct.lifetime.losses}L
+            </p>
+          </div>
+        </div>
+
+        <div>
+          <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1.5">Monthly Performance</p>
+          {hasTrades ? (
+            <ResponsiveContainer width="100%" height={70}>
+              <BarChart data={acct.monthly} margin={{ top: 2, right: 0, left: 0, bottom: 0 }}>
+                <Tooltip
+                  cursor={{ fill: "rgba(148,163,184,0.08)" }}
+                  contentStyle={{ background: "#0a0a0a", border: "1px solid #2a2a2a", borderRadius: 4, fontSize: 11, padding: "4px 8px" }}
+                  formatter={(value: number, _n, props) => [
+                    `${fmtMoney(value)} · ${(props.payload as { trades: number }).trades} trades`,
+                    "P&L",
+                  ]}
+                  labelFormatter={monthShort}
+                />
+                <XAxis dataKey="month" tickFormatter={monthShort} tick={{ fill: "#94a3b8", fontSize: 9 }} axisLine={false} tickLine={false} interval={0} />
+                <ReferenceLine y={0} stroke="#475569" />
+                <Bar dataKey="pnl" radius={[2, 2, 0, 0]}>
+                  {acct.monthly.map((m, i) => (
+                    <Cell key={i} fill={m.pnl >= 0 ? "#22c55e" : "#ef4444"} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="h-[70px] flex items-center justify-center bg-muted/10 rounded">
+              <p className="text-[11px] text-muted-foreground italic">No trades yet</p>
+            </div>
+          )}
+        </div>
+      </div>
+    </Link>
+  );
+}
+
+function MyAccountsSpotlight() {
+  const { data, isLoading } = useQuery<MyAccountsResponse>({
+    queryKey: ["my-accounts-performance"],
+    queryFn: async () => {
+      const res = await fetch("/api/my/accounts/performance", { credentials: "include" });
+      if (!res.ok) throw new Error("Failed");
+      return res.json() as Promise<MyAccountsResponse>;
+    },
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
+
+  if (isLoading) {
+    return (
+      <div className="mb-6 bg-gradient-to-r from-primary/5 via-card to-card border border-primary/20 rounded-xl p-6">
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+          Loading your accounts…
+        </div>
+      </div>
+    );
+  }
+
+  const accounts = data?.accounts ?? [];
+  if (accounts.length === 0) {
+    return (
+      <div className="mb-6 bg-gradient-to-r from-primary/10 via-card to-card border-2 border-dashed border-primary/30 rounded-xl p-6 flex items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2 mb-1">
+            <Sparkles className="w-4 h-4 text-primary" />
+            <h2 className="text-sm font-semibold text-foreground">Your Account Performance</h2>
+          </div>
+          <p className="text-sm text-muted-foreground">Connect an exchange account to see your live balance and trading performance here.</p>
+        </div>
+        <Link href="/api-keys">
+          <button className="shrink-0 text-xs px-4 py-2 bg-primary text-primary-foreground rounded-lg font-medium hover:opacity-90 transition-opacity">
+            + Connect account
+          </button>
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mb-6">
+      <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center gap-2">
+          <div className="w-7 h-7 rounded-lg bg-primary/15 flex items-center justify-center">
+            <Sparkles className="w-3.5 h-3.5 text-primary" />
+          </div>
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">Your Account Performance</h2>
+            <p className="text-[11px] text-muted-foreground">Live balance + monthly P&L for each connected exchange account · click any card for detailed charts</p>
+          </div>
+        </div>
+        <Link href="/api-keys">
+          <button className="text-[11px] text-primary hover:underline flex items-center gap-1">
+            Manage accounts <ChevronRight className="w-3 h-3" />
+          </button>
+        </Link>
+      </div>
+      <div className={cn(
+        "grid gap-3",
+        accounts.length === 1 ? "grid-cols-1" :
+        accounts.length === 2 ? "grid-cols-1 md:grid-cols-2" :
+        "grid-cols-1 md:grid-cols-2 xl:grid-cols-3",
+      )}>
+        {accounts.map((acct, i) => (
+          <AccountSpotlightCard key={acct.id} acct={acct} index={i} />
+        ))}
+      </div>
+    </div>
+  );
+}
 
 interface BalanceData {
   hasApiKey: boolean;
@@ -327,13 +521,15 @@ export default function DashboardPage() {
 
   return (
     <AppLayout>
-      <div className="p-6 max-w-5xl">
+      <div className="p-6 max-w-6xl">
         <div className="mb-6">
           <h1 className="text-xl font-semibold text-foreground">Dashboard</h1>
           <p className="text-sm text-muted-foreground mt-0.5">Welcome back, {user?.name}</p>
         </div>
 
         <EmailVerificationBanner />
+
+        <MyAccountsSpotlight />
 
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-5">
           <div className="lg:col-span-2">
