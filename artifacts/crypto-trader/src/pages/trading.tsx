@@ -15,12 +15,8 @@ import {
   AlertTriangle,
   Play,
   Square,
-  Webhook,
   CheckCircle2,
   Circle,
-  Zap,
-  Shield,
-  BarChart2,
   SlidersHorizontal,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -156,23 +152,6 @@ function TradeSettingsCard() {
   );
 }
 
-const strategyFeatures = [
-  {
-    icon: Zap,
-    title: "Real-Time Signals",
-    description: "Orders are triggered the moment your TradingView strategy fires an alert — no delay.",
-  },
-  {
-    icon: BarChart2,
-    title: "Your Strategy, Your Rules",
-    description: "Every entry and exit is decided by the strategy you built and tested in TradingView.",
-  },
-  {
-    icon: Shield,
-    title: "Secure Execution",
-    description: "Your API keys are encrypted at rest. Only your exchange account receives orders.",
-  },
-];
 
 export default function TradingPage() {
   const queryClient = useQueryClient();
@@ -214,7 +193,7 @@ export default function TradingPage() {
         <div className="mb-6">
           <h1 className="text-xl font-semibold text-foreground">Auto Trading</h1>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Your TradingView strategy signals execute automatically on your connected exchange
+            Our algorithms run automatically and execute trades on your connected exchange
           </p>
         </div>
 
@@ -249,8 +228,8 @@ export default function TradingPage() {
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {isActive
-                    ? `Listening for TradingView signals · ${tradingStatus?.totalTradesExecuted ?? 0} trades executed`
-                    : "Enable trading to execute signals from your TradingView strategy"}
+                    ? `Running · ${tradingStatus?.totalTradesExecuted ?? 0} trades executed`
+                    : "Enable trading to let our algorithms execute orders on your account"}
                 </p>
               </div>
             </div>
@@ -315,47 +294,6 @@ export default function TradingPage() {
         )}
 
         <TradeSettingsCard />
-
-        <div className="bg-card border border-border rounded-lg p-5 mb-5">
-          <div className="flex items-center gap-2 mb-1">
-            <Webhook className="w-4 h-4 text-primary" />
-            <h2 className="text-sm font-semibold text-foreground">How It Works</h2>
-          </div>
-          <p className="text-xs text-muted-foreground mb-4">
-            Your TradingView strategy fires an alert → the signal hits the webhook → the order executes on your Delta Exchange account in real time.
-          </p>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {strategyFeatures.map(({ icon: Icon, title, description }) => (
-              <div key={title} className="bg-background border border-border rounded-lg p-3">
-                <div className="w-7 h-7 rounded bg-primary/10 flex items-center justify-center mb-2">
-                  <Icon className="w-3.5 h-3.5 text-primary" />
-                </div>
-                <p className="text-xs font-semibold text-foreground mb-1">{title}</p>
-                <p className="text-[11px] text-muted-foreground leading-relaxed">{description}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="bg-card border border-border rounded-lg p-5">
-          <h2 className="text-sm font-semibold text-foreground mb-1">TradingView Alert Setup</h2>
-          <p className="text-xs text-muted-foreground mb-3">
-            In your TradingView strategy alert, set the <strong className="text-foreground">Webhook URL</strong> and paste the message body below. Replace values as needed.
-          </p>
-          <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider mb-2">Alert message body (JSON)</p>
-          <div className="bg-background border border-input rounded-lg px-4 py-3">
-            <pre className="text-xs font-mono text-foreground whitespace-pre-wrap">{`{
-  "secret": "YOUR_WEBHOOK_SECRET",
-  "action": "{{strategy.order.action}}",
-  "symbol": "{{ticker}}",
-  "price": {{close}},
-  "quantity": 1
-}`}</pre>
-          </div>
-          <p className="text-[11px] text-muted-foreground mt-2">
-            <code className="font-mono text-primary bg-primary/10 px-1 rounded">action</code> is filled automatically by TradingView as <code className="font-mono text-primary bg-primary/10 px-1 rounded">buy</code> or <code className="font-mono text-primary bg-primary/10 px-1 rounded">sell</code>. Set <code className="font-mono text-primary bg-primary/10 px-1 rounded">quantity</code> to the number of contracts per signal.
-          </p>
-        </div>
       </div>
     </AppLayout>
   );
