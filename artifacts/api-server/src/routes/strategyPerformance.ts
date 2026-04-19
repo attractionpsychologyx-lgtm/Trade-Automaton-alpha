@@ -1,0 +1,138 @@
+import { Router, type IRouter } from "express";
+import { eq } from "drizzle-orm";
+import { db, strategiesTable, userStrategiesTable, usersTable } from "@workspace/db";
+import { requireAuth } from "../middlewares/auth";
+import {
+  computeEquityCurve,
+  computeStrategyPerformance,
+  listRecentClosedTrades,
+} from "../lib/performance";
+
+const router: IRouter = Router();
+
+type Scope = "mine" | "all";
+
+/** Resolve the requested scope and verify the user is allowed to use it. */
+async function resolveScope(req: Parameters<Parameters<IRouter["get"]>[1]>[0]): Promise<{
+  scope: Scope;
+  userId: number | undefined;
+  isAdmin: boolean;
+}> {
+  const userId = req.session.userId!;
+  const [user] = await db.select().from(usersTable).where(eq(usersTable.id, userId)).limit(1);
+  const isAdmin = !!user?.isAdmin;
+  const requested = (req.query.scope as Scope | undefined) ?? "mine";
+  // Non-admin users can only view their own data.
+  const scope: Scope = requested === "all" && isAdmin ? "all" : "mine";
+  return { scope, userId: scope === "mine" ? userId : undefined, isAdmin };
+}
+
+function parseStrategyId(raw: string): number | null {
+  const id = Number.parseInt(raw, 10);
+  return Number.isFinite(id) && id > 0 ? id : null;
+}
+
+/** Summary card data for one strategy. */
+router.get("/strategy-performance/:strategyId", requireAuth, async (req, res): Promise<void> => {
+  const strategyId = parseStrategyId(req.params.strategyId);
+  if (!strategyId) {
+    res.status(400).json({ error: "Invalid strategyId" });
+    return;
+  }
+
+  const [strategy] = await db.select().from(strategiesTable).where(eq(strategiesTable.id, strategyId)).limit(1);
+  if (!strategy) {
+    res.status(404).json({ error: "Strategy not found" });
+    return;
+  }
+
+  const { scope, userId } = await resolveScope(req);
+  const summary = await computeStrategyPerformance({ strategyId, userId });
+
+  res.json({
+    scope,
+    strategy: {
+      id: strategy.id,
+      name: strategy.name,
+      slug: strategy.slug,
+      tradingPair: strategy.tradingPair,
+      timeframe: strategy.timeframe,
+      isActive: strategy.isActive,
+    },
+    ...summary,
+  });
+});
+
+/** Recent closed trades for the strategy table. */
+router.get("/strategy-performance/:strategyId/trades", requireAuth, async (req, res): Promise<void> => {
+  const strategyId = parseStrategyId(req.params.strategyId);
+  if (!strategyId) {
+    res.status(400).json({ error: "Invalid strategyId" });
+    return;
+  }
+
+  const limit = Math.min(Math.max(Number.parseInt(String(req.query.limit ?? "50"), 10) || 50, 1), 200);
+  const { scope, userId } = await resolveScope(req);
+  const trades = await listRecentClosedTrades(strategyId, userId, limit);
+
+  res.json({
+    scope,
+    trades: trades.map((t) => ({
+      id: t.id,
+      symbol: t.symbol,
+      side: t.side,
+      quantity: Number(t.quantity),
+      entryPrice: Number(t.entryPrice),
+      exitPrice: t.exitPrice != null ? Number(t.exitPrice) : null,
+      pnl: t.pnl != null ? Number(t.pnl) : null,
+      pnlPercent: t.pnlPercent != null ? Number(t.pnlPercent) : null,
+      entryAt: t.entryAt,
+      exitAt: t.exitAt,
+      exchange: t.exchange,
+    })),
+  });
+});
+
+/** Equity curve for the strategy chart. */
+router.get("/strategy-performance/:strategyId/equity-curve", requireAuth, async (req, res): Promise<void> => {
+  const strategyId = parseStrategyId(req.params.strategyId);
+  if (!strategyId) {
+    res.status(400).json({ error: "Invalid strategyId" });
+    return;
+  }
+
+  const { scope, userId } = await resolveScope(req);
+  const points = await computeEquityCurve(strategyId, userId);
+  res.json({ scope, points });
+});
+
+/**
+ * Lightweight summary for every strategy the calling user is subscribed to.
+ * Used to power the "Strategy Performance" cards on the dashboard.
+ */
+router.get("/strategy-performance", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session.userId!;
+
+  const subs = await db
+    .select({
+      id: strategiesTable.id,
+      name: strategiesTable.name,
+      slug: strategiesTable.slug,
+      tradingPair: strategiesTable.tradingPair,
+      isActive: strategiesTable.isActive,
+    })
+    .from(userStrategiesTable)
+    .innerJoin(strategiesTable, eq(strategiesTable.id, userStrategiesTable.strategyId))
+    .where(eq(userStrategiesTable.userId, userId));
+
+  const items = await Promise.all(
+    subs.map(async (s) => {
+      const summary = await computeStrategyPerformance({ strategyId: s.id, userId });
+      return { strategy: s, ...summary };
+    }),
+  );
+
+  res.json({ items });
+});
+
+export default router;

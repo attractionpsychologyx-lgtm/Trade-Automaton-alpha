@@ -6,6 +6,7 @@ import { decrypt } from "../lib/crypto";
 import { placeDeltaOrder } from "../lib/deltaExchange";
 import { logger } from "../lib/logger";
 import { pushNotification } from "../lib/notificationService";
+import { upsertTradeFromExecution } from "../lib/performance";
 
 const router: IRouter = Router();
 
@@ -79,6 +80,18 @@ async function executeTradesForUsers(
       if (result.success) {
         tradesExecuted++;
         logger.info({ userId: user.id, symbol, action }, "Trade executed successfully");
+
+        // Track round-trip trade for strategy performance metrics.
+        // Failures inside this helper are logged internally and never thrown.
+        await upsertTradeFromExecution({
+          userId: user.id,
+          strategyId,
+          symbol,
+          action: action as "buy" | "sell",
+          quantity: tradeQuantity,
+          price,
+          exchange: apiKey.exchange,
+        });
       } else {
         errors++;
         logger.error({ userId: user.id, symbol, action, error: result.message }, "Trade execution failed");

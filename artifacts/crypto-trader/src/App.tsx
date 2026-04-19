@@ -10,6 +10,7 @@ import VerifyEmailPage from "@/pages/verify-email";
 import ForgotPasswordPage from "@/pages/forgot-password";
 import ResetPasswordPage from "@/pages/reset-password";
 import DashboardPage from "@/pages/dashboard";
+import StrategyPerformancePage from "@/pages/strategy-performance";
 import ApiKeysPage from "@/pages/api-keys";
 import SubscriptionPage from "@/pages/subscription";
 import TradingPage from "@/pages/trading";
@@ -70,6 +71,7 @@ function Router() {
       <Route path="/forgot-password" component={ForgotPasswordPage} />
       <Route path="/reset-password" component={ResetPasswordPage} />
       <Route path="/dashboard" component={DashboardPage} />
+      <Route path="/strategies/:id/performance" component={StrategyPerformancePage} />
       <Route path="/api-keys" component={ApiKeysPage} />
       <Route path="/subscription" component={SubscriptionPage} />
       <Route path="/trading" component={TradingPage} />

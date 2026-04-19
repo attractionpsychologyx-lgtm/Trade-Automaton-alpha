@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useGetDashboardSummary, useEnableTrading, useDisableTrading, getGetDashboardSummaryQueryKey, getGetTradingStatusQueryKey } from "@workspace/api-client-react";
 import { useQuery } from "@tanstack/react-query";
 import { AppLayout } from "@/components/layout/app-layout";
+import { StrategyPerformanceCards } from "@/components/strategy-performance-cards";
 import { useAuth } from "@/lib/auth-context";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
@@ -412,6 +413,10 @@ export default function DashboardPage() {
           <div className="lg:col-span-2">
             <RecentTradesTable />
           </div>
+        </div>
+
+        <div className="mt-6">
+          <StrategyPerformanceCards />
         </div>
       </div>
     </AppLayout>

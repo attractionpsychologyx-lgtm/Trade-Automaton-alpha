@@ -6,3 +6,4 @@ export * from "./plans";
 export * from "./strategySettings";
 export * from "./strategies";
 export * from "./notifications";
+export * from "./trades";
