@@ -9,11 +9,39 @@ import {
 } from "@workspace/api-client-react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { AppLayout } from "@/components/layout/app-layout";
-import { Check, Clock, TrendingUp, IndianRupee, DollarSign, AlertTriangle, Lock, X, CreditCard, Tag, Loader2 } from "lucide-react";
+import { Check, Clock, TrendingUp, IndianRupee, DollarSign, AlertTriangle, Lock, X, CreditCard, Tag, Loader2, KeyRound, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Link } from "wouter";
+
+interface ConnectedAccount {
+  id: number;
+  label: string | null;
+  maskedApiKey: string;
+  exchange: string;
+}
+interface AccountsListResponse {
+  keys: ConnectedAccount[];
+  used: number;
+  limit: number;
+  canAddMore: boolean;
+}
+interface SubscribedAccount {
+  apiKeyId: number;
+  label: string | null;
+  maskedApiKey: string;
+  exchange: string;
+}
+interface StrategyWithAccounts {
+  id: number;
+  name: string;
+  description: string | null;
+  tradingPair: string | null;
+  timeframe: string | null;
+  isSubscribed: boolean;
+  subscribedAccounts: SubscribedAccount[];
+}
 
 interface EnabledGateway {
   name: string;
@@ -65,16 +93,19 @@ export default function SubscriptionPage() {
     });
   };
 
-  const handleSubscribeStrategy = (id: number) => {
-    subscribeToStrategy.mutate(
-      { id },
-      { onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetStrategiesQueryKey() }) }
-    );
+  // Account picker — when user clicks Subscribe on a strategy, this stores the
+  // strategy and opens the modal. The user picks one of their connected
+  // exchange accounts to bind to that strategy.
+  const [pickerForStrategy, setPickerForStrategy] = useState<{ id: number; name: string } | null>(null);
+
+  const handleSubscribeStrategy = (strategy: { id: number; name: string }) => {
+    setPickerForStrategy(strategy);
   };
 
-  const handleUnsubscribeStrategy = (id: number) => {
+  const handleUnsubscribeAccount = (strategyId: number, apiKeyId: number) => {
     unsubscribeFromStrategy.mutate(
-      { id },
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      { id: strategyId, params: { apiKeyId } } as any,
       { onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetStrategiesQueryKey() }) }
     );
   };
@@ -297,29 +328,53 @@ export default function SubscriptionPage() {
                   )}
                 </div>
 
-                {strategy.isSubscribed ? (
-                  <button
-                    onClick={() => handleUnsubscribeStrategy(strategy.id)}
-                    disabled={unsubscribeFromStrategy.isPending}
-                    className="w-full py-1.5 text-xs border border-destructive/20 text-destructive rounded hover:bg-destructive/10 transition-colors disabled:opacity-50"
-                  >
-                    Unsubscribe
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => isSubscribed ? handleSubscribeStrategy(strategy.id) : undefined}
-                    disabled={subscribeToStrategy.isPending || !isSubscribed}
-                    className={cn(
-                      "w-full py-1.5 text-xs rounded transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5",
-                      isSubscribed
-                        ? "bg-primary text-primary-foreground hover:opacity-90"
-                        : "bg-muted text-muted-foreground cursor-not-allowed"
-                    )}
-                  >
-                    {!isSubscribed && <Lock className="w-3 h-3" />}
-                    {isSubscribed ? "Subscribe to Strategy" : "Plan required"}
-                  </button>
+                {(strategy as unknown as StrategyWithAccounts).subscribedAccounts?.length > 0 && (
+                  <div className="border-t border-border/50 pt-2 space-y-1.5">
+                    <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                      Active on {(strategy as unknown as StrategyWithAccounts).subscribedAccounts.length} account
+                      {(strategy as unknown as StrategyWithAccounts).subscribedAccounts.length > 1 ? "s" : ""}
+                    </p>
+                    {(strategy as unknown as StrategyWithAccounts).subscribedAccounts.map(acc => (
+                      <div key={acc.apiKeyId} className="flex items-center justify-between gap-2 bg-muted/40 rounded px-2 py-1.5">
+                        <div className="min-w-0 flex items-center gap-2">
+                          <KeyRound className="w-3 h-3 text-primary shrink-0" />
+                          <div className="min-w-0">
+                            <p className="text-xs font-medium text-foreground truncate">
+                              {acc.label || `Account ${acc.apiKeyId}`}
+                            </p>
+                            <p className="text-[10px] font-mono text-muted-foreground truncate">{acc.maskedApiKey}</p>
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => handleUnsubscribeAccount(strategy.id, acc.apiKeyId)}
+                          disabled={unsubscribeFromStrategy.isPending}
+                          title="Stop trading this strategy on this account"
+                          className="text-[10px] text-destructive border border-destructive/20 px-2 py-0.5 rounded hover:bg-destructive/10 transition-colors disabled:opacity-50 shrink-0"
+                        >
+                          Stop
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 )}
+
+                <button
+                  onClick={() => isSubscribed ? handleSubscribeStrategy({ id: strategy.id, name: strategy.name }) : undefined}
+                  disabled={!isSubscribed}
+                  className={cn(
+                    "w-full py-1.5 text-xs rounded transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5",
+                    isSubscribed
+                      ? "bg-primary text-primary-foreground hover:opacity-90"
+                      : "bg-muted text-muted-foreground cursor-not-allowed"
+                  )}
+                >
+                  {!isSubscribed && <Lock className="w-3 h-3" />}
+                  {!isSubscribed
+                    ? "Plan required"
+                    : (strategy as unknown as StrategyWithAccounts).subscribedAccounts?.length > 0
+                      ? <><Plus className="w-3 h-3" />Add another account</>
+                      : "Subscribe an account"}
+                </button>
               </div>
             ))}
           </div>
@@ -337,7 +392,187 @@ export default function SubscriptionPage() {
           onClose={() => setPayingPlan(null)}
         />
       )}
+      {pickerForStrategy && (
+        <AccountPickerModal
+          strategy={pickerForStrategy}
+          existingSubscribedKeyIds={
+            new Set(
+              ((strategies as unknown as StrategyWithAccounts[]).find(s => s.id === pickerForStrategy.id)
+                ?.subscribedAccounts ?? []).map(a => a.apiKeyId),
+            )
+          }
+          onClose={() => setPickerForStrategy(null)}
+          onSubscribed={() => {
+            setPickerForStrategy(null);
+            queryClient.invalidateQueries({ queryKey: getGetStrategiesQueryKey() });
+          }}
+          subscribeMutation={subscribeToStrategy}
+        />
+      )}
     </AppLayout>
+  );
+}
+
+function AccountPickerModal({
+  strategy,
+  existingSubscribedKeyIds,
+  onClose,
+  onSubscribed,
+  subscribeMutation,
+}: {
+  strategy: { id: number; name: string };
+  existingSubscribedKeyIds: Set<number>;
+  onClose: () => void;
+  onSubscribed: () => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  subscribeMutation: any;
+}) {
+  const { data: accountsData, isLoading } = useQuery<AccountsListResponse>({
+    queryKey: ["api-keys-list"],
+    queryFn: async () => {
+      const res = await fetch("/api/api-keys/list", { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load connected accounts");
+      return res.json() as Promise<AccountsListResponse>;
+    },
+  });
+
+  const [selectedKeyId, setSelectedKeyId] = useState<number | null>(null);
+  const accounts = accountsData?.keys ?? [];
+  const availableAccounts = accounts.filter(a => !existingSubscribedKeyIds.has(a.id));
+
+  // Auto-select the first available account so the primary action is enabled
+  // immediately when there's only one obvious choice.
+  useEffect(() => {
+    if (selectedKeyId == null && availableAccounts.length > 0) {
+      setSelectedKeyId(availableAccounts[0].id);
+    }
+  }, [availableAccounts, selectedKeyId]);
+
+  const handleConfirm = () => {
+    if (selectedKeyId == null) return;
+    subscribeMutation.mutate(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      { id: strategy.id, data: { apiKeyId: selectedKeyId } } as any,
+      {
+        onSuccess: () => {
+          toast.success(`Subscribed to ${strategy.name}`);
+          onSubscribed();
+        },
+        onError: (e: Error) => {
+          toast.error(e.message || "Failed to subscribe");
+        },
+      },
+    );
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4" onClick={onClose}>
+      <div className="bg-card border border-border rounded-lg w-full max-w-md max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div className="px-5 py-4 border-b border-border flex items-start justify-between gap-3">
+          <div>
+            <h3 className="font-semibold text-foreground flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-primary" />
+              Choose an account
+            </h3>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Pick which connected exchange account should run <span className="text-foreground font-medium">{strategy.name}</span>.
+            </p>
+          </div>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-3">
+          {isLoading ? (
+            <div className="flex items-center justify-center py-8">
+              <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+            </div>
+          ) : accounts.length === 0 ? (
+            <div className="border border-dashed border-border rounded-lg p-6 text-center">
+              <p className="text-sm text-foreground mb-1">No connected accounts</p>
+              <p className="text-xs text-muted-foreground mb-4">
+                You need to connect an exchange account before you can subscribe to a strategy.
+              </p>
+              <Link
+                href="/api-keys"
+                className="inline-flex items-center gap-1.5 text-xs bg-primary text-primary-foreground px-3 py-1.5 rounded hover:opacity-90"
+              >
+                <Plus className="w-3 h-3" />Connect an account
+              </Link>
+            </div>
+          ) : availableAccounts.length === 0 ? (
+            <div className="border border-dashed border-border rounded-lg p-6 text-center">
+              <p className="text-sm text-foreground mb-1">All accounts already subscribed</p>
+              <p className="text-xs text-muted-foreground">
+                Every connected account is already running this strategy. Connect a new account or stop one of the existing subscriptions to add another.
+              </p>
+            </div>
+          ) : (
+            <>
+              <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                Available accounts
+              </p>
+              <div className="space-y-2">
+                {availableAccounts.map(acc => {
+                  const selected = selectedKeyId === acc.id;
+                  return (
+                    <button
+                      key={acc.id}
+                      onClick={() => setSelectedKeyId(acc.id)}
+                      className={cn(
+                        "w-full text-left flex items-center gap-3 px-3 py-2.5 rounded border transition-colors",
+                        selected
+                          ? "border-primary bg-primary/5"
+                          : "border-border hover:border-primary/40",
+                      )}
+                    >
+                      <div className={cn(
+                        "w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center",
+                        selected ? "border-primary" : "border-muted-foreground",
+                      )}>
+                        {selected && <div className="w-1.5 h-1.5 rounded-full bg-primary" />}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium text-foreground truncate">
+                          {acc.label || `Account ${acc.id}`}
+                        </p>
+                        <p className="text-[11px] font-mono text-muted-foreground truncate">
+                          {acc.maskedApiKey} · {acc.exchange}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {existingSubscribedKeyIds.size > 0 && (
+                <p className="text-[11px] text-muted-foreground pt-1">
+                  {existingSubscribedKeyIds.size} of your accounts {existingSubscribedKeyIds.size === 1 ? "is" : "are"} already running this strategy and {existingSubscribedKeyIds.size === 1 ? "isn’t" : "aren’t"} shown here.
+                </p>
+              )}
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  onClick={onClose}
+                  className="flex-1 py-2 text-xs border border-border rounded text-foreground hover:border-primary/40"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleConfirm}
+                  disabled={selectedKeyId == null || subscribeMutation.isPending}
+                  className="flex-1 py-2 text-xs bg-primary text-primary-foreground rounded hover:opacity-90 disabled:opacity-50 flex items-center justify-center gap-1.5"
+                >
+                  {subscribeMutation.isPending && <Loader2 className="w-3 h-3 animate-spin" />}
+                  Subscribe this account
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 

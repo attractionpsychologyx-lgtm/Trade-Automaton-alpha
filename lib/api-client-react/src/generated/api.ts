@@ -36,11 +36,14 @@ import type {
   SaveApiKeyBody,
   Strategy,
   StrategyWithSubscription,
+  SubscribeResult,
+  SubscribeToStrategyBody,
   Subscription,
   SuccessResponse,
   TradeLogsResponse,
   TradingStatus,
   TradingViewPayload,
+  UnsubscribeFromStrategyParams,
   UpdateProfileBody,
   User,
   WebhookLogsResponse,
@@ -1932,7 +1935,7 @@ export function useGetStrategies<
 }
 
 /**
- * @summary Subscribe current user to a strategy
+ * @summary Subscribe one of the user's connected exchange accounts to a strategy
  */
 export const getSubscribeToStrategyUrl = (id: number) => {
   return `/api/strategies/${id}/subscribe`;
@@ -1940,11 +1943,14 @@ export const getSubscribeToStrategyUrl = (id: number) => {
 
 export const subscribeToStrategy = async (
   id: number,
+  subscribeToStrategyBody: SubscribeToStrategyBody,
   options?: RequestInit,
-): Promise<MessageResponse> => {
-  return customFetch<MessageResponse>(getSubscribeToStrategyUrl(id), {
+): Promise<SubscribeResult> => {
+  return customFetch<SubscribeResult>(getSubscribeToStrategyUrl(id), {
     ...options,
     method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(subscribeToStrategyBody),
   });
 };
 
@@ -1955,14 +1961,14 @@ export const getSubscribeToStrategyMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof subscribeToStrategy>>,
     TError,
-    { id: number },
+    { id: number; data: BodyType<SubscribeToStrategyBody> },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof subscribeToStrategy>>,
   TError,
-  { id: number },
+  { id: number; data: BodyType<SubscribeToStrategyBody> },
   TContext
 > => {
   const mutationKey = ["subscribeToStrategy"];
@@ -1976,11 +1982,11 @@ export const getSubscribeToStrategyMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof subscribeToStrategy>>,
-    { id: number }
+    { id: number; data: BodyType<SubscribeToStrategyBody> }
   > = (props) => {
-    const { id } = props ?? {};
+    const { id, data } = props ?? {};
 
-    return subscribeToStrategy(id, requestOptions);
+    return subscribeToStrategy(id, data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -1989,11 +1995,11 @@ export const getSubscribeToStrategyMutationOptions = <
 export type SubscribeToStrategyMutationResult = NonNullable<
   Awaited<ReturnType<typeof subscribeToStrategy>>
 >;
-
+export type SubscribeToStrategyMutationBody = BodyType<SubscribeToStrategyBody>;
 export type SubscribeToStrategyMutationError = ErrorType<ErrorResponse>;
 
 /**
- * @summary Subscribe current user to a strategy
+ * @summary Subscribe one of the user's connected exchange accounts to a strategy
  */
 export const useSubscribeToStrategy = <
   TError = ErrorType<ErrorResponse>,
@@ -2002,34 +2008,53 @@ export const useSubscribeToStrategy = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof subscribeToStrategy>>,
     TError,
-    { id: number },
+    { id: number; data: BodyType<SubscribeToStrategyBody> },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationResult<
   Awaited<ReturnType<typeof subscribeToStrategy>>,
   TError,
-  { id: number },
+  { id: number; data: BodyType<SubscribeToStrategyBody> },
   TContext
 > => {
   return useMutation(getSubscribeToStrategyMutationOptions(options));
 };
 
 /**
- * @summary Unsubscribe current user from a strategy
+ * @summary Unsubscribe one specific connected account from a strategy
  */
-export const getUnsubscribeFromStrategyUrl = (id: number) => {
-  return `/api/strategies/${id}/unsubscribe`;
+export const getUnsubscribeFromStrategyUrl = (
+  id: number,
+  params: UnsubscribeFromStrategyParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/strategies/${id}/unsubscribe?${stringifiedParams}`
+    : `/api/strategies/${id}/unsubscribe`;
 };
 
 export const unsubscribeFromStrategy = async (
   id: number,
+  params: UnsubscribeFromStrategyParams,
   options?: RequestInit,
 ): Promise<MessageResponse> => {
-  return customFetch<MessageResponse>(getUnsubscribeFromStrategyUrl(id), {
-    ...options,
-    method: "DELETE",
-  });
+  return customFetch<MessageResponse>(
+    getUnsubscribeFromStrategyUrl(id, params),
+    {
+      ...options,
+      method: "DELETE",
+    },
+  );
 };
 
 export const getUnsubscribeFromStrategyMutationOptions = <
@@ -2039,14 +2064,14 @@ export const getUnsubscribeFromStrategyMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof unsubscribeFromStrategy>>,
     TError,
-    { id: number },
+    { id: number; params: UnsubscribeFromStrategyParams },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof unsubscribeFromStrategy>>,
   TError,
-  { id: number },
+  { id: number; params: UnsubscribeFromStrategyParams },
   TContext
 > => {
   const mutationKey = ["unsubscribeFromStrategy"];
@@ -2060,11 +2085,11 @@ export const getUnsubscribeFromStrategyMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof unsubscribeFromStrategy>>,
-    { id: number }
+    { id: number; params: UnsubscribeFromStrategyParams }
   > = (props) => {
-    const { id } = props ?? {};
+    const { id, params } = props ?? {};
 
-    return unsubscribeFromStrategy(id, requestOptions);
+    return unsubscribeFromStrategy(id, params, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -2077,7 +2102,7 @@ export type UnsubscribeFromStrategyMutationResult = NonNullable<
 export type UnsubscribeFromStrategyMutationError = ErrorType<unknown>;
 
 /**
- * @summary Unsubscribe current user from a strategy
+ * @summary Unsubscribe one specific connected account from a strategy
  */
 export const useUnsubscribeFromStrategy = <
   TError = ErrorType<unknown>,
@@ -2086,14 +2111,14 @@ export const useUnsubscribeFromStrategy = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof unsubscribeFromStrategy>>,
     TError,
-    { id: number },
+    { id: number; params: UnsubscribeFromStrategyParams },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationResult<
   Awaited<ReturnType<typeof unsubscribeFromStrategy>>,
   TError,
-  { id: number },
+  { id: number; params: UnsubscribeFromStrategyParams },
   TContext
 > => {
   return useMutation(getUnsubscribeFromStrategyMutationOptions(options));

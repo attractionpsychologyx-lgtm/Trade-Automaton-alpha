@@ -1,5 +1,6 @@
-import { pgTable, text, serial, timestamp, boolean, integer, numeric, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, boolean, integer, numeric, uniqueIndex, index } from "drizzle-orm/pg-core";
 import { usersTable } from "./users";
+import { apiKeysTable } from "./apiKeys";
 
 export const strategiesTable = pgTable("strategies", {
   id: serial("id").primaryKey(),
@@ -34,20 +35,30 @@ export const strategiesTable = pgTable("strategies", {
 });
 
 /**
- * One subscription per user — enforced at the DB level.
+ * One subscription per CONNECTED EXCHANGE ACCOUNT.
  *
- * The unique index is on `userId` ALONE (not the (user, strategy) pair) so
- * a user can be subscribed to at most one strategy at any time. The subscribe
- * endpoint deletes any prior row before inserting the new one to keep this
- * constraint clean.
+ * A user with three connected accounts (see `MAX_API_KEYS_PER_USER`) can
+ * subscribe each account to its own strategy, or run the same strategy on
+ * multiple accounts. The DB-level UNIQUE on `apiKeyId` enforces "one strategy
+ * per account" — you can't double-subscribe the same exchange account to two
+ * strategies. `apiKeyId` cascade-deletes so removing a connected account
+ * automatically clears its subscription.
+ *
+ * `userId` is denormalised here to keep webhook fan-out queries cheap (we can
+ * filter by user without an extra join through api_keys).
  */
 export const userStrategiesTable = pgTable("user_strategies", {
   id: serial("id").primaryKey(),
   userId: integer("user_id").notNull().references(() => usersTable.id, { onDelete: "cascade" }),
   strategyId: integer("strategy_id").notNull().references(() => strategiesTable.id, { onDelete: "cascade" }),
+  apiKeyId: integer("api_key_id").notNull().references(() => apiKeysTable.id, { onDelete: "cascade" }),
   subscribedAt: timestamp("subscribed_at", { withTimezone: true }).notNull().defaultNow(),
 }, table => [
-  uniqueIndex("user_strategies_user_unique_idx").on(table.userId),
+  // One strategy per account (the actual business rule).
+  uniqueIndex("user_strategies_api_key_unique_idx").on(table.apiKeyId),
+  // Speeds up the per-strategy fan-out join in the webhook handler.
+  index("user_strategies_strategy_idx").on(table.strategyId),
+  index("user_strategies_user_idx").on(table.userId),
 ]);
 
 export type Strategy = typeof strategiesTable.$inferSelect;

@@ -40,7 +40,6 @@ export interface User {
   name: string;
   isAdmin: boolean;
   isBanned: boolean;
-  isEmailVerified: boolean;
   isSubscribed: boolean;
   tradingEnabled: boolean;
   selectedAlgorithm?: string | null;
@@ -260,6 +259,13 @@ export interface AdminStrategyUpdateInput {
   isActive?: boolean;
 }
 
+export type StrategyWithSubscriptionSubscribedAccountsItem = {
+  apiKeyId: number;
+  label: string | null;
+  maskedApiKey: string;
+  exchange: string;
+};
+
 export interface StrategyWithSubscription {
   id: number;
   name: string;
@@ -269,9 +275,20 @@ export interface StrategyWithSubscription {
   timeframe?: string | null;
   defaultQuantity: string;
   isActive: boolean;
+  /** True when at least one of the caller's connected accounts is subscribed */
   isSubscribed: boolean;
+  /** Connected exchange accounts that are subscribed to this strategy */
+  subscribedAccounts: StrategyWithSubscriptionSubscribedAccountsItem[];
   webhookUrl: string;
   createdAt: string;
+}
+
+export interface SubscribeResult {
+  message: string;
+  /** True if this account was previously subscribed to a different strategy */
+  switched: boolean;
+  apiKeyId: number;
+  strategyId: number;
 }
 
 export type GetTradeLogsParams = {
@@ -284,4 +301,16 @@ export type GetWebhookLogsParams = {
   page?: number;
   limit?: number;
   strategyId?: number | null;
+};
+
+export type SubscribeToStrategyBody = {
+  /** ID of one of the caller's connected exchange accounts */
+  apiKeyId: number;
+};
+
+export type UnsubscribeFromStrategyParams = {
+  /**
+   * The connected exchange account to unsubscribe
+   */
+  apiKeyId: number;
 };

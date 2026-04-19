@@ -115,8 +115,11 @@ router.get("/strategy-performance/:strategyId/equity-curve", requireAuth, async 
 router.get("/strategy-performance", requireAuth, async (req, res): Promise<void> => {
   const userId = req.session.userId!;
 
-  const subs = await db
-    .select({
+  // A user may now subscribe multiple accounts to the same strategy, so
+  // distinct() the strategy rows before computing performance — performance
+  // is aggregated across all of the user's accounts inside computeStrategyPerformance.
+  const subRows = await db
+    .selectDistinct({
       id: strategiesTable.id,
       name: strategiesTable.name,
       slug: strategiesTable.slug,
@@ -126,6 +129,7 @@ router.get("/strategy-performance", requireAuth, async (req, res): Promise<void>
     .from(userStrategiesTable)
     .innerJoin(strategiesTable, eq(strategiesTable.id, userStrategiesTable.strategyId))
     .where(eq(userStrategiesTable.userId, userId));
+  const subs = subRows;
 
   const items = await Promise.all(
     subs.map(async (s) => {

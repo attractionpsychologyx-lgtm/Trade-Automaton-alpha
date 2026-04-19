@@ -322,13 +322,16 @@ router.post("/webhook/tradingview/:strategySlug", async (req, res): Promise<void
   });
 
   enqueueTradeBatch(`strategy:${strategy.slug}:${webhookLog.id}`, async () => {
-    // Subscribed + trading-enabled + active-subscription, fetched as a single
-    // indexed JOIN so the active-user roster is selected in one round trip.
+    // Per-account fan-out: each (user, apiKey) pair that is explicitly
+    // subscribed to this strategy gets one order. A user with three accounts
+    // can have one, two, or three of them subscribed — only the subscribed
+    // ones fire. The join is anchored on user_strategies and pulls in the
+    // exact apiKey that owns the subscription via apiKeyId.
     const subscribedUsers = await db
       .select({ user: usersTable, apiKey: apiKeysTable })
-      .from(usersTable)
-      .innerJoin(apiKeysTable, eq(apiKeysTable.userId, usersTable.id))
-      .innerJoin(userStrategiesTable, eq(userStrategiesTable.userId, usersTable.id))
+      .from(userStrategiesTable)
+      .innerJoin(apiKeysTable, eq(apiKeysTable.id, userStrategiesTable.apiKeyId))
+      .innerJoin(usersTable, eq(usersTable.id, userStrategiesTable.userId))
       .where(
         and(
           eq(userStrategiesTable.strategyId, strategy.id),

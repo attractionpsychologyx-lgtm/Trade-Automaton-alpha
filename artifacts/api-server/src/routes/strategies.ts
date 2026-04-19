@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { eq, and, count, sql, isNotNull } from "drizzle-orm";
 import { randomBytes } from "crypto";
-import { db, strategiesTable, userStrategiesTable, strategySettingsTable, usersTable, tradeLogsTable } from "@workspace/db";
+import { db, strategiesTable, userStrategiesTable, strategySettingsTable, usersTable, tradeLogsTable, apiKeysTable } from "@workspace/db";
 import { requireAuth } from "../middlewares/auth";
 import { requireAdmin } from "../middlewares/auth";
 
@@ -289,28 +289,59 @@ router.delete("/admin/strategies/:id", requireAdmin, async (req, res): Promise<v
 router.get("/strategies", requireAuth, async (req, res): Promise<void> => {
   const userId = req.session.userId!;
 
-  const strategies = await db.select().from(strategiesTable).where(eq(strategiesTable.isActive, true));
+  // Fetch strategies, the caller's connected accounts, and the caller's
+  // current per-account subscriptions in parallel.
+  const [strategies, userKeys, mySubs] = await Promise.all([
+    db.select().from(strategiesTable).where(eq(strategiesTable.isActive, true)),
+    db
+      .select({
+        id: apiKeysTable.id,
+        label: apiKeysTable.label,
+        maskedApiKey: apiKeysTable.maskedApiKey,
+        exchange: apiKeysTable.exchange,
+      })
+      .from(apiKeysTable)
+      .where(eq(apiKeysTable.userId, userId)),
+    db
+      .select({
+        strategyId: userStrategiesTable.strategyId,
+        apiKeyId: userStrategiesTable.apiKeyId,
+      })
+      .from(userStrategiesTable)
+      .where(eq(userStrategiesTable.userId, userId)),
+  ]);
 
-  const subscriptions = await db
-    .select({ strategyId: userStrategiesTable.strategyId })
-    .from(userStrategiesTable)
-    .where(eq(userStrategiesTable.userId, userId));
+  const keysById = new Map(userKeys.map(k => [k.id, k]));
+  const subsByStrategy = new Map<number, Array<{ apiKeyId: number; label: string | null; maskedApiKey: string; exchange: string }>>();
+  for (const sub of mySubs) {
+    const key = keysById.get(sub.apiKeyId);
+    if (!key) continue;
+    if (!subsByStrategy.has(sub.strategyId)) subsByStrategy.set(sub.strategyId, []);
+    subsByStrategy.get(sub.strategyId)!.push({
+      apiKeyId: key.id,
+      label: key.label,
+      maskedApiKey: key.maskedApiKey,
+      exchange: key.exchange,
+    });
+  }
 
-  const subscribedIds = new Set(subscriptions.map(s => s.strategyId));
-
-  const result = strategies.map(s => ({
-    id: s.id,
-    name: s.name,
-    slug: s.slug,
-    description: s.description,
-    tradingPair: s.tradingPair,
-    timeframe: s.timeframe,
-    defaultQuantity: s.defaultQuantity,
-    isActive: s.isActive,
-    isSubscribed: subscribedIds.has(s.id),
-    webhookUrl: `/api/webhook/tradingview/${s.slug}`,
-    createdAt: s.createdAt,
-  }));
+  const result = strategies.map(s => {
+    const accounts = subsByStrategy.get(s.id) ?? [];
+    return {
+      id: s.id,
+      name: s.name,
+      slug: s.slug,
+      description: s.description,
+      tradingPair: s.tradingPair,
+      timeframe: s.timeframe,
+      defaultQuantity: s.defaultQuantity,
+      isActive: s.isActive,
+      isSubscribed: accounts.length > 0,
+      subscribedAccounts: accounts,
+      webhookUrl: `/api/webhook/tradingview/${s.slug}`,
+      createdAt: s.createdAt,
+    };
+  });
 
   res.json(result);
 });
@@ -323,45 +354,68 @@ router.post("/strategies/:id/subscribe", requireAuth, async (req, res): Promise<
     return;
   }
 
-  const [strategy] = await db
-    .select()
-    .from(strategiesTable)
-    .where(and(eq(strategiesTable.id, strategyId), eq(strategiesTable.isActive, true)))
-    .limit(1);
-
-  if (!strategy) {
-    res.status(404).json({ error: "Strategy not found or inactive" });
+  const body = req.body as { apiKeyId?: unknown };
+  const apiKeyId = typeof body.apiKeyId === "number"
+    ? body.apiKeyId
+    : (typeof body.apiKeyId === "string" && /^\d+$/.test(body.apiKeyId) ? Number(body.apiKeyId) : NaN);
+  if (!Number.isInteger(apiKeyId) || apiKeyId <= 0) {
+    res.status(400).json({ error: "apiKeyId is required — pick which connected exchange account to use" });
     return;
   }
 
-  // Enforce ONE-strategy-per-user atomically using INSERT ... ON CONFLICT
-  // (user_id) DO UPDATE. The `user_strategies_user_unique_idx` unique index
-  // is the conflict target, so two concurrent subscribe calls can never create
-  // two rows for the same user — the loser of the race transparently overwrites
-  // the row instead of erroring.
-  //
-  // `xmax = 0` after RETURNING tells us whether the row was newly inserted
-  // (true) or updated from a prior subscription (false), which we surface as
-  // the `switched` flag for the client.
-  const inserted = await db
-    .insert(userStrategiesTable)
-    .values({ userId, strategyId })
-    .onConflictDoUpdate({
-      target: userStrategiesTable.userId,
-      set: { strategyId, subscribedAt: new Date() },
-    })
-    .returning({
-      id: userStrategiesTable.id,
-      strategyId: userStrategiesTable.strategyId,
-      wasInsert: sql<boolean>`xmax = 0`,
+  // Run the validate + upsert in a single transaction so concurrent subscribe
+  // calls for the same account can't race against each other.
+  try {
+    const result = await db.transaction(async (tx) => {
+      const [strategy] = await tx
+        .select({ id: strategiesTable.id })
+        .from(strategiesTable)
+        .where(and(eq(strategiesTable.id, strategyId), eq(strategiesTable.isActive, true)))
+        .limit(1);
+      if (!strategy) throw Object.assign(new Error("not_found"), { __status: 404 });
+
+      // Verify the api key belongs to the caller (and exists). We lock the
+      // row so a concurrent DELETE /api-keys/:id can't pull it from under us.
+      const [key] = await tx
+        .select({ id: apiKeysTable.id })
+        .from(apiKeysTable)
+        .where(and(eq(apiKeysTable.id, apiKeyId), eq(apiKeysTable.userId, userId)))
+        .for("update")
+        .limit(1);
+      if (!key) throw Object.assign(new Error("bad_key"), { __status: 400 });
+
+      // Atomic upsert: one strategy per account is enforced by the unique
+      // index on apiKeyId; if the account is already subscribed (to either
+      // this or another strategy) we just overwrite the strategyId and bump
+      // the timestamp. xmax = 0 ⇒ this row is brand new.
+      const inserted = await tx
+        .insert(userStrategiesTable)
+        .values({ userId, strategyId, apiKeyId })
+        .onConflictDoUpdate({
+          target: userStrategiesTable.apiKeyId,
+          set: { strategyId, subscribedAt: new Date() },
+        })
+        .returning({
+          strategyId: userStrategiesTable.strategyId,
+          wasInsert: sql<boolean>`xmax = 0`,
+        });
+
+      return inserted[0];
     });
 
-  const row = inserted[0];
-  const switched = row && !row.wasInsert;
-  res.status(switched || row ? 201 : 200).json({
-    message: switched ? "Switched subscription to new strategy" : "Subscribed successfully",
-    switched: !!switched,
-  });
+    const switched = result && !result.wasInsert;
+    res.status(201).json({
+      message: switched ? "Switched account to new strategy" : "Account subscribed successfully",
+      switched: !!switched,
+      apiKeyId,
+      strategyId,
+    });
+  } catch (err) {
+    const e = err as { __status?: number; message?: string };
+    if (e.__status === 404) { res.status(404).json({ error: "Strategy not found or inactive" }); return; }
+    if (e.__status === 400) { res.status(400).json({ error: "That exchange account does not belong to you" }); return; }
+    throw err;
+  }
 });
 
 router.delete("/strategies/:id/unsubscribe", requireAuth, async (req, res): Promise<void> => {
@@ -371,10 +425,22 @@ router.delete("/strategies/:id/unsubscribe", requireAuth, async (req, res): Prom
     res.status(400).json({ error: "Invalid strategy ID" });
     return;
   }
+  const apiKeyIdRaw = (req.query.apiKeyId ?? (req.body as { apiKeyId?: unknown })?.apiKeyId);
+  const apiKeyId = typeof apiKeyIdRaw === "number"
+    ? apiKeyIdRaw
+    : (typeof apiKeyIdRaw === "string" && /^\d+$/.test(apiKeyIdRaw) ? Number(apiKeyIdRaw) : NaN);
+  if (!Number.isInteger(apiKeyId) || apiKeyId <= 0) {
+    res.status(400).json({ error: "apiKeyId query parameter is required" });
+    return;
+  }
 
   await db
     .delete(userStrategiesTable)
-    .where(and(eq(userStrategiesTable.userId, userId), eq(userStrategiesTable.strategyId, strategyId)));
+    .where(and(
+      eq(userStrategiesTable.userId, userId),
+      eq(userStrategiesTable.strategyId, strategyId),
+      eq(userStrategiesTable.apiKeyId, apiKeyId),
+    ));
 
   res.json({ message: "Unsubscribed successfully" });
 });
@@ -403,15 +469,21 @@ export async function bootstrapDefaultStrategy(): Promise<void> {
 
   if (!newStrategy) return;
 
-  const subscribedUsers = await db
-    .select({ id: usersTable.id })
+  // Auto-subscribe each previously-active user's FIRST connected account to
+  // the new default strategy. The unique-on-apiKeyId constraint means we
+  // don't subscribe more than once per account.
+  const subscribedUsersWithKeys = await db
+    .select({ userId: usersTable.id, apiKeyId: apiKeysTable.id })
     .from(usersTable)
+    .innerJoin(apiKeysTable, eq(apiKeysTable.userId, usersTable.id))
     .where(eq(usersTable.isSubscribed, true));
 
-  if (subscribedUsers.length > 0) {
-    await db.insert(userStrategiesTable).values(
-      subscribedUsers.map(u => ({ userId: u.id, strategyId: newStrategy.id }))
-    ).onConflictDoNothing();
+  const seen = new Set<number>();
+  const rows = subscribedUsersWithKeys
+    .filter(r => { if (seen.has(r.userId)) return false; seen.add(r.userId); return true; })
+    .map(r => ({ userId: r.userId, strategyId: newStrategy.id, apiKeyId: r.apiKeyId }));
+  if (rows.length > 0) {
+    await db.insert(userStrategiesTable).values(rows).onConflictDoNothing();
   }
 }
 

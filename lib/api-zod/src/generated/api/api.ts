@@ -354,24 +354,52 @@ export const GetStrategiesResponseItem = zod.object({
   timeframe: zod.string().nullish(),
   defaultQuantity: zod.string(),
   isActive: zod.boolean(),
-  isSubscribed: zod.boolean(),
+  isSubscribed: zod
+    .boolean()
+    .describe(
+      "True when at least one of the caller's connected accounts is subscribed",
+    ),
+  subscribedAccounts: zod
+    .array(
+      zod.object({
+        apiKeyId: zod.number(),
+        label: zod.string().nullable(),
+        maskedApiKey: zod.string(),
+        exchange: zod.string(),
+      }),
+    )
+    .describe(
+      "Connected exchange accounts that are subscribed to this strategy",
+    ),
   webhookUrl: zod.string(),
   createdAt: zod.coerce.date(),
 });
 export const GetStrategiesResponse = zod.array(GetStrategiesResponseItem);
 
 /**
- * @summary Subscribe current user to a strategy
+ * @summary Subscribe one of the user's connected exchange accounts to a strategy
  */
 export const SubscribeToStrategyParams = zod.object({
   id: zod.coerce.number(),
 });
 
+export const SubscribeToStrategyBody = zod.object({
+  apiKeyId: zod
+    .number()
+    .describe("ID of one of the caller's connected exchange accounts"),
+});
+
 /**
- * @summary Unsubscribe current user from a strategy
+ * @summary Unsubscribe one specific connected account from a strategy
  */
 export const UnsubscribeFromStrategyParams = zod.object({
   id: zod.coerce.number(),
+});
+
+export const UnsubscribeFromStrategyQueryParams = zod.object({
+  apiKeyId: zod.coerce
+    .number()
+    .describe("The connected exchange account to unsubscribe"),
 });
 
 export const UnsubscribeFromStrategyResponse = zod.object({
