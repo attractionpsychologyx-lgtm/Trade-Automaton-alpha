@@ -7,7 +7,6 @@ import { Link } from "wouter";
 import {
   CheckCircle2,
   XCircle,
-  Activity,
   Webhook,
   TrendingUp,
   Key,
@@ -140,17 +139,6 @@ export default function DashboardPage() {
                 </div>
                 <StatusBadge active={!!summary?.tradingEnabled} label={summary?.tradingEnabled ? "Live" : "Stopped"} />
               </div>
-              {summary?.selectedAlgorithm && (
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-sm text-foreground">
-                    <Activity className="w-3.5 h-3.5 text-muted-foreground" />
-                    Algorithm
-                  </div>
-                  <span className="text-xs font-mono text-primary bg-primary/10 px-2 py-0.5 rounded">
-                    {summary.selectedAlgorithm}
-                  </span>
-                </div>
-              )}
             </div>
 
             <div className="mt-4 pt-3 border-t border-border space-y-2">
@@ -202,14 +190,16 @@ export default function DashboardPage() {
             </div>
             <div className="mt-3 p-3 bg-muted/30 rounded border border-border">
               <p className="text-xs text-muted-foreground font-mono whitespace-pre-wrap">{`{
-  "secret": "{{strategy.order.comment}}",
+  "secret": "YOUR_WEBHOOK_SECRET",
   "action": "{{strategy.order.action}}",
   "symbol": "{{ticker}}",
   "price": {{close}},
-  "quantity": 1,
-  "algorithm": "momentum"
+  "quantity": 1
 }`}</p>
             </div>
+            <p className="text-[11px] text-muted-foreground mt-2">
+              Paste this as the alert message body in TradingView. <code className="font-mono text-primary bg-primary/10 px-1 rounded text-[10px]">action</code> is filled automatically as <code className="font-mono text-primary bg-primary/10 px-1 rounded text-[10px]">buy</code> or <code className="font-mono text-primary bg-primary/10 px-1 rounded text-[10px]">sell</code> by your strategy.
+            </p>
           </div>
         </div>
 
