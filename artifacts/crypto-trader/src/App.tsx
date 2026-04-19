@@ -20,6 +20,7 @@ import AdminOverviewPage from "@/pages/admin/index";
 import AdminUsersPage from "@/pages/admin/users";
 import AdminPlansPage from "@/pages/admin/plans";
 import AdminStrategyPage from "@/pages/admin/strategy";
+import AdminPaymentsPage from "@/pages/admin/payments";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -52,6 +53,7 @@ function Router() {
       <Route path="/admin/users" component={AdminUsersPage} />
       <Route path="/admin/plans" component={AdminPlansPage} />
       <Route path="/admin/strategy" component={AdminStrategyPage} />
+      <Route path="/admin/payments" component={AdminPaymentsPage} />
       <Route component={NotFound} />
     </Switch>
   );

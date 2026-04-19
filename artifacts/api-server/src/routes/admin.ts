@@ -1,10 +1,25 @@
 import { Router, type IRouter } from "express";
 import bcrypt from "bcrypt";
 import { eq, desc, count, and } from "drizzle-orm";
-import { db, usersTable, apiKeysTable, tradeLogsTable, webhookLogsTable, plansTable, strategySettingsTable } from "@workspace/db";
+import { db, usersTable, apiKeysTable, tradeLogsTable, webhookLogsTable, plansTable, strategySettingsTable, paymentGatewaysTable } from "@workspace/db";
 import { requireAdmin } from "../middlewares/auth";
 import { sendVerificationEmail } from "../lib/emailService";
 import { randomBytes } from "crypto";
+
+const GATEWAY_DEFAULTS = [
+  { name: "razorpay",          displayName: "Razorpay",           category: "india" },
+  { name: "payu",              displayName: "PayU",               category: "india" },
+  { name: "cashfree",          displayName: "Cashfree",           category: "india" },
+  { name: "instamojo",         displayName: "Instamojo",          category: "india" },
+  { name: "ccavenue",          displayName: "CCAvenue",           category: "india" },
+  { name: "paypal",            displayName: "PayPal",             category: "international" },
+  { name: "stripe",            displayName: "Stripe",             category: "international" },
+  { name: "nowpayments",       displayName: "NOWPayments",        category: "crypto" },
+  { name: "coinpayments",      displayName: "CoinPayments",       category: "crypto" },
+  { name: "coingate",          displayName: "CoinGate",           category: "crypto" },
+  { name: "binancepay",        displayName: "Binance Pay",        category: "crypto" },
+  { name: "coinbase_commerce", displayName: "Coinbase Commerce",  category: "crypto" },
+];
 
 const router: IRouter = Router();
 
@@ -375,6 +390,53 @@ router.post("/admin/make-admin", async (req, res): Promise<void> => {
   }
 
   res.json({ message: "Admin promoted", user });
+});
+
+// ── Payment Gateways ─────────────────────────────────────────────────────────
+
+router.get("/admin/payment-gateways", requireAdmin, async (_req, res): Promise<void> => {
+  // Seed defaults if not present
+  for (const gw of GATEWAY_DEFAULTS) {
+    const existing = await db.select({ id: paymentGatewaysTable.id })
+      .from(paymentGatewaysTable)
+      .where(eq(paymentGatewaysTable.name, gw.name))
+      .limit(1);
+    if (existing.length === 0) {
+      await db.insert(paymentGatewaysTable).values(gw);
+    }
+  }
+  const gateways = await db.select().from(paymentGatewaysTable).orderBy(paymentGatewaysTable.id);
+  res.json(gateways);
+});
+
+router.patch("/admin/payment-gateways/:name", requireAdmin, async (req, res): Promise<void> => {
+  const { name } = req.params;
+  const { enabled, apiKey, apiSecret, webhookSecret, extraConfig } = req.body as {
+    enabled?: boolean;
+    apiKey?: string;
+    apiSecret?: string;
+    webhookSecret?: string;
+    extraConfig?: string;
+  };
+
+  const patch: Partial<typeof paymentGatewaysTable.$inferInsert> = {};
+  if (typeof enabled === "boolean") patch.enabled = enabled;
+  if (apiKey !== undefined) patch.apiKey = apiKey || null;
+  if (apiSecret !== undefined) patch.apiSecret = apiSecret || null;
+  if (webhookSecret !== undefined) patch.webhookSecret = webhookSecret || null;
+  if (extraConfig !== undefined) patch.extraConfig = extraConfig || null;
+
+  const [updated] = await db.update(paymentGatewaysTable)
+    .set(patch)
+    .where(eq(paymentGatewaysTable.name, name))
+    .returning();
+
+  if (!updated) {
+    res.status(404).json({ error: "Gateway not found" });
+    return;
+  }
+
+  res.json(updated);
 });
 
 export default router;

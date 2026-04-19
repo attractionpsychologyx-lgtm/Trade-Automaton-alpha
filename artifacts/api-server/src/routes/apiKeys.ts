@@ -116,7 +116,16 @@ router.post("/api-keys/verify", requireAuth, async (req, res): Promise<void> => 
 });
 
 router.get("/server-ip", requireAuth, async (_req, res): Promise<void> => {
-  const results: { ipv4?: string; ipv6?: string } = {};
+  // Static overrides take priority — set these env vars after each deployment
+  const staticV4 = process.env["SERVER_IPV4"];
+  const staticV6 = process.env["SERVER_IPV6"];
+
+  if (staticV4 || staticV6) {
+    res.json({ ipv4: staticV4 || undefined, ipv6: staticV6 || undefined, static: true });
+    return;
+  }
+
+  const results: { ipv4?: string; ipv6?: string; static?: boolean } = {};
 
   await Promise.allSettled([
     fetch("https://api4.ipify.org?format=json")

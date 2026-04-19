@@ -6,9 +6,9 @@ import {
   Users,
   CreditCard,
   Webhook,
-  Settings,
   ChevronLeft,
   Shield,
+  Wallet,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -17,6 +17,7 @@ const navItems = [
   { href: "/admin/users", label: "Users", icon: Users },
   { href: "/admin/plans", label: "Plans", icon: CreditCard },
   { href: "/admin/strategy", label: "Strategy", icon: Webhook },
+  { href: "/admin/payments", label: "Payments", icon: Wallet },
 ];
 
 function AdminSidebar() {

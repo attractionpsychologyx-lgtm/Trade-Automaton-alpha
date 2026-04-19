@@ -47,6 +47,9 @@ export const adminApi = {
     adminFetch<{ success: boolean }>(`/admin/strategies/${id}`, { method: "DELETE" }),
   regenerateSecret: (id: number) =>
     adminFetch<Strategy>(`/admin/strategies/${id}/regenerate-secret`, { method: "POST" }),
+  getPaymentGateways: () => adminFetch<PaymentGateway[]>("/admin/payment-gateways"),
+  updatePaymentGateway: (name: string, data: Partial<PaymentGatewayInput>) =>
+    adminFetch<PaymentGateway>(`/admin/payment-gateways/${name}`, { method: "PATCH", body: JSON.stringify(data) }),
 };
 
 export interface AdminStats {
@@ -133,6 +136,27 @@ export interface Strategy {
   subscriberCount: number;
   totalTrades: number;
   successRate: number | null;
+}
+
+export interface PaymentGateway {
+  id: number;
+  name: string;
+  displayName: string;
+  category: string;
+  enabled: boolean;
+  apiKey: string | null;
+  apiSecret: string | null;
+  webhookSecret: string | null;
+  extraConfig: string | null;
+  updatedAt: string;
+}
+
+export interface PaymentGatewayInput {
+  enabled?: boolean;
+  apiKey?: string;
+  apiSecret?: string;
+  webhookSecret?: string;
+  extraConfig?: string;
 }
 
 export interface StrategyInput {

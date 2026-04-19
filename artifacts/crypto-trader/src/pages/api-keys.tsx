@@ -5,7 +5,7 @@ import { AppLayout } from "@/components/layout/app-layout";
 import { Key, Shield, Trash2, CheckCircle2, XCircle, ExternalLink, Copy, Check, Info, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-interface ServerIPs { ipv4?: string; ipv6?: string; }
+interface ServerIPs { ipv4?: string; ipv6?: string; static?: boolean; }
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -198,11 +198,21 @@ export default function ApiKeysPage() {
                 <div className="flex items-center gap-1.5">
                   <Info className="w-3.5 h-3.5 text-primary" />
                   <span className="text-xs font-semibold text-foreground">Whitelist our server IPs on Delta Exchange</span>
+                  {serverIPs?.static && (
+                    <span className="text-[10px] px-1.5 py-0.5 bg-green-500/15 text-green-400 rounded font-medium">STATIC</span>
+                  )}
                 </div>
-                <button onClick={() => refetchIPs()} className="text-muted-foreground hover:text-foreground transition-colors" title="Refresh IPs">
-                  <RefreshCw className={cn("w-3 h-3", ipsLoading && "animate-spin")} />
-                </button>
+                {!serverIPs?.static && (
+                  <button onClick={() => refetchIPs()} className="text-muted-foreground hover:text-foreground transition-colors" title="Refresh IPs">
+                    <RefreshCw className={cn("w-3 h-3", ipsLoading && "animate-spin")} />
+                  </button>
+                )}
               </div>
+              {!serverIPs?.static && (
+                <p className="text-[10px] text-amber-400/80 mb-2">
+                  ⚠ Dynamic IP — may change on redeployment. Ask your admin to set a static IP via SERVER_IPV4/SERVER_IPV6 env vars.
+                </p>
+              )}
               <p className="text-[11px] text-muted-foreground mb-2">
                 Add <strong className="text-foreground">both IPs</strong> to the <strong className="text-foreground">Whitelisted IPs</strong> field when creating your Delta Exchange API key.
               </p>
