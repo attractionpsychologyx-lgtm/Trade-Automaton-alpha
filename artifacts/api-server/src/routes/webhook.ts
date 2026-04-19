@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { eq, and } from "drizzle-orm";
+import { eq, and, or, gt, isNull, sql } from "drizzle-orm";
 import { db, usersTable, apiKeysTable, tradeLogsTable, webhookLogsTable, strategiesTable, userStrategiesTable } from "@workspace/db";
 import { TradingViewWebhookBody } from "@workspace/api-zod";
 import { decrypt } from "../lib/crypto";
@@ -345,7 +345,14 @@ router.post("/webhook/tradingview", async (req, res): Promise<void> => {
       .select({ user: usersTable, apiKey: apiKeysTable })
       .from(usersTable)
       .innerJoin(apiKeysTable, eq(apiKeysTable.userId, usersTable.id))
-      .where(and(eq(usersTable.tradingEnabled, true), eq(usersTable.isSubscribed, true)));
+      .where(and(
+        eq(usersTable.tradingEnabled, true),
+        eq(usersTable.isSubscribed, true),
+        eq(usersTable.isBanned, false),
+        // Defence-in-depth: skip if subscription end date has passed even if
+        // the isSubscribed flag hasn't been flipped by the expiry cron yet.
+        or(isNull(usersTable.subscriptionExpiresAt), gt(usersTable.subscriptionExpiresAt, sql`NOW()`)),
+      ));
 
     await executeTradesForUsers(
       activeUsers, symbol, action, quantity, price, algorithm, webhookLog.id, null, "1", null, receivedAt,
@@ -441,6 +448,8 @@ router.post("/webhook/tradingview/:strategySlug", async (req, res): Promise<void
           eq(userStrategiesTable.strategyId, strategy.id),
           eq(usersTable.tradingEnabled, true),
           eq(usersTable.isSubscribed, true),
+          eq(usersTable.isBanned, false),
+          or(isNull(usersTable.subscriptionExpiresAt), gt(usersTable.subscriptionExpiresAt, sql`NOW()`)),
         ),
       );
 
