@@ -50,6 +50,11 @@ export const adminApi = {
   getPaymentGateways: () => adminFetch<PaymentGateway[]>("/admin/payment-gateways"),
   updatePaymentGateway: (name: string, data: Partial<PaymentGatewayInput>) =>
     adminFetch<PaymentGateway>(`/admin/payment-gateways/${name}`, { method: "PATCH", body: JSON.stringify(data) }),
+  getEmailSettings: () => adminFetch<EmailSettings>("/admin/email-settings"),
+  updateEmailSettings: (data: Partial<EmailSettingsInput>) =>
+    adminFetch<EmailSettings>("/admin/email-settings", { method: "PATCH", body: JSON.stringify(data) }),
+  testEmailSettings: (to: string) =>
+    adminFetch<{ success: boolean; message: string }>("/admin/email-settings/test", { method: "POST", body: JSON.stringify({ to }) }),
 };
 
 export interface AdminStats {
@@ -149,6 +154,30 @@ export interface PaymentGateway {
   webhookSecret: string | null;
   extraConfig: string | null;
   updatedAt: string;
+}
+
+export interface EmailSettings {
+  id: number;
+  host: string;
+  port: number;
+  secure: boolean;
+  user: string;
+  password: string;
+  fromEmail: string;
+  fromName: string;
+  enabled: boolean;
+  updatedAt: string;
+}
+
+export interface EmailSettingsInput {
+  host?: string;
+  port?: number;
+  secure?: boolean;
+  user?: string;
+  password?: string;
+  fromEmail?: string;
+  fromName?: string;
+  enabled?: boolean;
 }
 
 export interface PaymentGatewayInput {

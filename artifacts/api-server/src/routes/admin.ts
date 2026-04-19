@@ -1,9 +1,9 @@
 import { Router, type IRouter } from "express";
 import bcrypt from "bcrypt";
 import { eq, desc, count, and } from "drizzle-orm";
-import { db, usersTable, apiKeysTable, tradeLogsTable, webhookLogsTable, plansTable, strategySettingsTable, paymentGatewaysTable } from "@workspace/db";
+import { db, usersTable, apiKeysTable, tradeLogsTable, webhookLogsTable, plansTable, strategySettingsTable, paymentGatewaysTable, emailSettingsTable } from "@workspace/db";
+import { testSmtpConnection, invalidateEmailSettingsCache, sendVerificationEmail } from "../lib/emailService";
 import { requireAdmin } from "../middlewares/auth";
-import { sendVerificationEmail } from "../lib/emailService";
 import { randomBytes } from "crypto";
 
 const GATEWAY_DEFAULTS = [
@@ -390,6 +390,61 @@ router.post("/admin/make-admin", async (req, res): Promise<void> => {
   }
 
   res.json({ message: "Admin promoted", user });
+});
+
+// ── Email Settings (SMTP) ─────────────────────────────────────────────────────
+
+router.get("/admin/email-settings", requireAdmin, async (_req, res): Promise<void> => {
+  let [settings] = await db.select().from(emailSettingsTable).limit(1);
+  if (!settings) {
+    [settings] = await db.insert(emailSettingsTable).values({}).returning();
+  }
+  // Never return password in plaintext — return masked version
+  res.json({ ...settings, password: settings.password ? "••••••••" : "" });
+});
+
+router.patch("/admin/email-settings", requireAdmin, async (req, res): Promise<void> => {
+  const { host, port, secure, user, password, fromEmail, fromName, enabled } = req.body as {
+    host?: string; port?: number; secure?: boolean; user?: string;
+    password?: string; fromEmail?: string; fromName?: string; enabled?: boolean;
+  };
+
+  let [existing] = await db.select().from(emailSettingsTable).limit(1);
+  if (!existing) {
+    [existing] = await db.insert(emailSettingsTable).values({}).returning();
+  }
+
+  const patch: Partial<typeof emailSettingsTable.$inferInsert> = {};
+  if (host !== undefined) patch.host = host;
+  if (port !== undefined) patch.port = port;
+  if (typeof secure === "boolean") patch.secure = secure;
+  if (user !== undefined) patch.user = user;
+  // Only update password if a new non-masked value is provided
+  if (password !== undefined && password !== "" && password !== "••••••••") {
+    patch.password = password;
+  }
+  if (fromEmail !== undefined) patch.fromEmail = fromEmail;
+  if (fromName !== undefined) patch.fromName = fromName;
+  if (typeof enabled === "boolean") patch.enabled = enabled;
+
+  const [updated] = await db.update(emailSettingsTable).set(patch).where(eq(emailSettingsTable.id, existing.id)).returning();
+  invalidateEmailSettingsCache();
+
+  res.json({ ...updated, password: updated.password ? "••••••••" : "" });
+});
+
+router.post("/admin/email-settings/test", requireAdmin, async (req, res): Promise<void> => {
+  const { to } = req.body as { to?: string };
+  if (!to) {
+    res.status(400).json({ error: "Recipient email required" });
+    return;
+  }
+  const result = await testSmtpConnection(to);
+  if (!result.sent) {
+    res.status(result.configError ? 503 : 500).json({ success: false, message: result.message });
+    return;
+  }
+  res.json({ success: true, message: result.message ?? "Test email sent!" });
 });
 
 // ── Payment Gateways ─────────────────────────────────────────────────────────

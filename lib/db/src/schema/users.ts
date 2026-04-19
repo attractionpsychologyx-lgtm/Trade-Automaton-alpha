@@ -41,6 +41,21 @@ export const paymentGatewaysTable = pgTable("payment_gateways", {
 
 export type PaymentGateway = typeof paymentGatewaysTable.$inferSelect;
 
+export const emailSettingsTable = pgTable("email_settings", {
+  id: serial("id").primaryKey(),
+  host: text("host").notNull().default("smtp.resend.com"),
+  port: integer("port").notNull().default(465),
+  secure: boolean("secure").notNull().default(true),
+  user: text("user").notNull().default("resend"),
+  password: text("password"),
+  fromEmail: text("from_email").notNull().default("noreply@alpharapid.com"),
+  fromName: text("from_name").notNull().default("ALPHARAPID"),
+  enabled: boolean("enabled").notNull().default(false),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+});
+
+export type EmailSettings = typeof emailSettingsTable.$inferSelect;
+
 export const insertUserSchema = createInsertSchema(usersTable).omit({
   id: true,
   createdAt: true,
