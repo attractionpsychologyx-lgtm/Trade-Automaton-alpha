@@ -202,7 +202,7 @@ export const DisableTradingResponse = zod.object({
 });
 
 /**
- * @summary Receive TradingView alert webhook
+ * @summary Receive TradingView alert webhook (legacy, all subscribed users)
  */
 export const TradingViewWebhookBody = zod.object({
   secret: zod.string(),
@@ -215,6 +215,30 @@ export const TradingViewWebhookBody = zod.object({
 });
 
 export const TradingViewWebhookResponse = zod.object({
+  received: zod.boolean(),
+  tradesExecuted: zod.number(),
+  errors: zod.number(),
+  message: zod.string().optional(),
+});
+
+/**
+ * @summary Receive TradingView alert webhook for a specific strategy
+ */
+export const TradingViewStrategyWebhookParams = zod.object({
+  strategySlug: zod.coerce.string(),
+});
+
+export const TradingViewStrategyWebhookBody = zod.object({
+  secret: zod.string(),
+  action: zod.enum(["buy", "sell"]),
+  symbol: zod.string(),
+  price: zod.number().optional(),
+  quantity: zod.number().optional(),
+  algorithm: zod.string().optional(),
+  message: zod.string().nullish(),
+});
+
+export const TradingViewStrategyWebhookResponse = zod.object({
   received: zod.boolean(),
   tradesExecuted: zod.number(),
   errors: zod.number(),
@@ -237,6 +261,7 @@ export const GetTradeLogsResponse = zod.object({
     zod.object({
       id: zod.number(),
       userId: zod.number(),
+      strategyId: zod.number().nullish(),
       symbol: zod.string(),
       action: zod.string(),
       quantity: zod.string(),
@@ -268,6 +293,7 @@ export const GetWebhookLogsResponse = zod.object({
   webhooks: zod.array(
     zod.object({
       id: zod.number(),
+      strategyId: zod.number().nullish(),
       action: zod.string(),
       symbol: zod.string(),
       price: zod.string().nullish(),
@@ -313,3 +339,142 @@ export const GetRecentActivityResponseItem = zod.object({
 export const GetRecentActivityResponse = zod.array(
   GetRecentActivityResponseItem,
 );
+
+/**
+ * @summary List all active strategies with subscription status for the current user
+ */
+export const GetStrategiesResponseItem = zod.object({
+  id: zod.number(),
+  name: zod.string(),
+  slug: zod.string(),
+  description: zod.string().nullish(),
+  tradingPair: zod.string().nullish(),
+  timeframe: zod.string().nullish(),
+  defaultQuantity: zod.string(),
+  isActive: zod.boolean(),
+  isSubscribed: zod.boolean(),
+  webhookUrl: zod.string(),
+  createdAt: zod.coerce.date(),
+});
+export const GetStrategiesResponse = zod.array(GetStrategiesResponseItem);
+
+/**
+ * @summary Subscribe current user to a strategy
+ */
+export const SubscribeToStrategyParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+/**
+ * @summary Unsubscribe current user from a strategy
+ */
+export const UnsubscribeFromStrategyParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const UnsubscribeFromStrategyResponse = zod.object({
+  message: zod.string(),
+});
+
+/**
+ * @summary List all strategies (admin)
+ */
+export const AdminListStrategiesResponseItem = zod.object({
+  id: zod.number(),
+  name: zod.string(),
+  slug: zod.string(),
+  description: zod.string().nullish(),
+  tradingPair: zod.string().nullish(),
+  timeframe: zod.string().nullish(),
+  defaultQuantity: zod.string(),
+  webhookSecret: zod.string(),
+  webhookUrl: zod.string(),
+  isActive: zod.boolean(),
+  createdAt: zod.coerce.date(),
+  updatedAt: zod.coerce.date(),
+});
+export const AdminListStrategiesResponse = zod.array(
+  AdminListStrategiesResponseItem,
+);
+
+/**
+ * @summary Create a new strategy (admin)
+ */
+export const adminCreateStrategyBodySlugRegExp = new RegExp("^[a-z0-9-]+$");
+
+export const AdminCreateStrategyBody = zod.object({
+  name: zod.string(),
+  slug: zod.string().regex(adminCreateStrategyBodySlugRegExp),
+  description: zod.string().optional(),
+  tradingPair: zod.string().optional(),
+  timeframe: zod.string().optional(),
+  defaultQuantity: zod.string().optional(),
+  isActive: zod.boolean().optional(),
+});
+
+/**
+ * @summary Update a strategy (admin)
+ */
+export const AdminUpdateStrategyParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const adminUpdateStrategyBodySlugRegExp = new RegExp("^[a-z0-9-]+$");
+
+export const AdminUpdateStrategyBody = zod.object({
+  name: zod.string().optional(),
+  slug: zod.string().regex(adminUpdateStrategyBodySlugRegExp).optional(),
+  description: zod.string().optional(),
+  tradingPair: zod.string().optional(),
+  timeframe: zod.string().optional(),
+  defaultQuantity: zod.string().optional(),
+  isActive: zod.boolean().optional(),
+});
+
+export const AdminUpdateStrategyResponse = zod.object({
+  id: zod.number(),
+  name: zod.string(),
+  slug: zod.string(),
+  description: zod.string().nullish(),
+  tradingPair: zod.string().nullish(),
+  timeframe: zod.string().nullish(),
+  defaultQuantity: zod.string(),
+  webhookSecret: zod.string(),
+  webhookUrl: zod.string(),
+  isActive: zod.boolean(),
+  createdAt: zod.coerce.date(),
+  updatedAt: zod.coerce.date(),
+});
+
+/**
+ * @summary Delete a strategy (admin)
+ */
+export const AdminDeleteStrategyParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const AdminDeleteStrategyResponse = zod.object({
+  success: zod.boolean(),
+});
+
+/**
+ * @summary Regenerate webhook secret for a strategy (admin)
+ */
+export const AdminRegenerateStrategySecretParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const AdminRegenerateStrategySecretResponse = zod.object({
+  id: zod.number(),
+  name: zod.string(),
+  slug: zod.string(),
+  description: zod.string().nullish(),
+  tradingPair: zod.string().nullish(),
+  timeframe: zod.string().nullish(),
+  defaultQuantity: zod.string(),
+  webhookSecret: zod.string(),
+  webhookUrl: zod.string(),
+  isActive: zod.boolean(),
+  createdAt: zod.coerce.date(),
+  updatedAt: zod.coerce.date(),
+});

@@ -1,9 +1,11 @@
 import { pgTable, text, serial, timestamp, integer } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
+import { strategiesTable } from "./strategies";
 
 export const webhookLogsTable = pgTable("webhook_logs", {
   id: serial("id").primaryKey(),
+  strategyId: integer("strategy_id").references(() => strategiesTable.id, { onDelete: "set null" }),
   action: text("action").notNull(),
   symbol: text("symbol").notNull(),
   price: text("price"),

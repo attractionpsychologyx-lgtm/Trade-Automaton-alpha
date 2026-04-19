@@ -18,6 +18,10 @@ export interface MessageResponse {
   message: string;
 }
 
+export interface SuccessResponse {
+  success: boolean;
+}
+
 export interface RegisterBody {
   email: string;
   /** @minLength 8 */
@@ -148,6 +152,7 @@ export const TradeLogStatus = {
 export interface TradeLog {
   id: number;
   userId: number;
+  strategyId?: number | null;
   symbol: string;
   action: string;
   quantity: string;
@@ -168,6 +173,7 @@ export interface TradeLogsResponse {
 
 export interface WebhookLog {
   id: number;
+  strategyId?: number | null;
   action: string;
   symbol: string;
   price?: string | null;
@@ -213,6 +219,57 @@ export interface ActivityItem {
   title: string;
   description: string;
   status?: string | null;
+  createdAt: string;
+}
+
+export interface Strategy {
+  id: number;
+  name: string;
+  slug: string;
+  description?: string | null;
+  tradingPair?: string | null;
+  timeframe?: string | null;
+  defaultQuantity: string;
+  webhookSecret: string;
+  webhookUrl: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminStrategyCreateInput {
+  name: string;
+  /** @pattern ^[a-z0-9-]+$ */
+  slug: string;
+  description?: string;
+  tradingPair?: string;
+  timeframe?: string;
+  defaultQuantity?: string;
+  isActive?: boolean;
+}
+
+export interface AdminStrategyUpdateInput {
+  name?: string;
+  /** @pattern ^[a-z0-9-]+$ */
+  slug?: string;
+  description?: string;
+  tradingPair?: string;
+  timeframe?: string;
+  defaultQuantity?: string;
+  isActive?: boolean;
+}
+
+export interface StrategyWithSubscription {
+  id: number;
+  name: string;
+  slug: string;
+  description?: string | null;
+  tradingPair?: string | null;
+  timeframe?: string | null;
+  defaultQuantity: string;
+  isActive: boolean;
+  isSubscribed: boolean;
+  webhookUrl: string;
   createdAt: string;
 }
 

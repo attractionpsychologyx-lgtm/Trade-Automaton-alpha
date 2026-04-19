@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useGetWebhookLogs, getGetWebhookLogsQueryKey } from "@workspace/api-client-react";
+import { useGetWebhookLogs, getGetWebhookLogsQueryKey, useGetStrategies } from "@workspace/api-client-react";
 import { AppLayout } from "@/components/layout/app-layout";
 import { cn } from "@/lib/utils";
 import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp } from "lucide-react";
@@ -13,6 +13,8 @@ export default function WebhookLogsPage() {
     { page, limit },
     { query: { queryKey: getGetWebhookLogsQueryKey({ page, limit }) } }
   );
+  const { data: strategies = [] } = useGetStrategies();
+  const strategyMap = Object.fromEntries(strategies.map(s => [s.id, s.name]));
 
   const totalPages = data ? Math.ceil(data.total / limit) : 1;
 
@@ -33,6 +35,7 @@ export default function WebhookLogsPage() {
                 <tr className="border-b border-border">
                   <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider w-4"></th>
                   <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">Time</th>
+                  <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">Strategy</th>
                   <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">Signal</th>
                   <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">Symbol</th>
                   <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">Price</th>
@@ -44,14 +47,14 @@ export default function WebhookLogsPage() {
               <tbody className="divide-y divide-border">
                 {isLoading && (
                   <tr>
-                    <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground text-sm">
+                    <td colSpan={9} className="px-4 py-8 text-center text-muted-foreground text-sm">
                       Loading...
                     </td>
                   </tr>
                 )}
                 {!isLoading && !data?.webhooks.length && (
                   <tr>
-                    <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground text-sm">
+                    <td colSpan={9} className="px-4 py-8 text-center text-muted-foreground text-sm">
                       No webhook signals yet. Configure TradingView to send signals to your webhook URL.
                     </td>
                   </tr>
@@ -71,6 +74,15 @@ export default function WebhookLogsPage() {
                       </td>
                       <td className="px-4 py-3 text-xs text-muted-foreground font-mono">
                         {new Date(webhook.createdAt).toLocaleString()}
+                      </td>
+                      <td className="px-4 py-3 text-xs">
+                        {webhook.strategyId && strategyMap[webhook.strategyId] ? (
+                          <span className="px-1.5 py-0.5 bg-primary/10 text-primary rounded font-medium text-[10px]">
+                            {strategyMap[webhook.strategyId]}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground text-[10px]">Legacy</span>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <span className={cn(
@@ -97,7 +109,7 @@ export default function WebhookLogsPage() {
                     </tr>
                     {expanded === webhook.id && (
                       <tr key={`${webhook.id}-expanded`} className="bg-muted/10">
-                        <td colSpan={8} className="px-4 py-3">
+                        <td colSpan={9} className="px-4 py-3">
                           <div className="mb-1 text-xs font-medium text-muted-foreground uppercase tracking-wider">Raw Payload</div>
                           <pre className="text-xs font-mono text-foreground bg-background border border-border rounded p-3 overflow-x-auto whitespace-pre-wrap">
                             {JSON.stringify(JSON.parse(webhook.rawPayload), null, 2)}

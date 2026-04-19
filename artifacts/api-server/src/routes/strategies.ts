@@ -1,0 +1,277 @@
+import { Router, type IRouter } from "express";
+import { eq, and } from "drizzle-orm";
+import { randomBytes } from "crypto";
+import { db, strategiesTable, userStrategiesTable, strategySettingsTable, usersTable } from "@workspace/db";
+import { requireAuth } from "../middlewares/auth";
+import { requireAdmin } from "../middlewares/auth";
+
+const router: IRouter = Router();
+
+function generateWebhookSecret(): string {
+  return randomBytes(32).toString("hex");
+}
+
+const SLUG_PATTERN = /^[a-z0-9-]+$/;
+
+function isValidSlug(slug: string): boolean {
+  return SLUG_PATTERN.test(slug);
+}
+
+type StrategyRow = typeof strategiesTable.$inferSelect;
+
+function withWebhookUrl(strategy: StrategyRow) {
+  return {
+    ...strategy,
+    webhookUrl: `/api/webhook/tradingview/${strategy.slug}`,
+  };
+}
+
+// ── Admin: Strategy CRUD ──────────────────────────────────────────────────────
+
+router.get("/admin/strategies", requireAdmin, async (_req, res): Promise<void> => {
+  const strategies = await db.select().from(strategiesTable).orderBy(strategiesTable.createdAt);
+  res.json(strategies.map(withWebhookUrl));
+});
+
+router.post("/admin/strategies", requireAdmin, async (req, res): Promise<void> => {
+  const { name, slug, description, tradingPair, timeframe, defaultQuantity, isActive } = req.body as {
+    name: string;
+    slug: string;
+    description?: string;
+    tradingPair?: string;
+    timeframe?: string;
+    defaultQuantity?: string;
+    isActive?: boolean;
+  };
+
+  if (!name || !slug) {
+    res.status(400).json({ error: "name and slug are required" });
+    return;
+  }
+
+  if (!isValidSlug(slug)) {
+    res.status(400).json({ error: "slug must contain only lowercase letters, numbers, and hyphens" });
+    return;
+  }
+
+  const webhookSecret = generateWebhookSecret();
+
+  const [strategy] = await db
+    .insert(strategiesTable)
+    .values({
+      name,
+      slug,
+      description: description || null,
+      tradingPair: tradingPair || null,
+      timeframe: timeframe || null,
+      defaultQuantity: defaultQuantity || "1",
+      webhookSecret,
+      isActive: isActive !== undefined ? isActive : true,
+    })
+    .returning();
+
+  res.status(201).json(withWebhookUrl(strategy));
+});
+
+router.patch("/admin/strategies/:id", requireAdmin, async (req, res): Promise<void> => {
+  const strategyId = parseInt(req.params.id as string, 10);
+  if (isNaN(strategyId)) {
+    res.status(400).json({ error: "Invalid strategy ID" });
+    return;
+  }
+
+  const { name, slug, description, tradingPair, timeframe, defaultQuantity, isActive } = req.body as {
+    name?: string;
+    slug?: string;
+    description?: string;
+    tradingPair?: string;
+    timeframe?: string;
+    defaultQuantity?: string;
+    isActive?: boolean;
+  };
+
+  if (slug !== undefined && !isValidSlug(slug)) {
+    res.status(400).json({ error: "slug must contain only lowercase letters, numbers, and hyphens" });
+    return;
+  }
+
+  const updateData: Partial<typeof strategiesTable.$inferInsert> = {};
+  if (name !== undefined) updateData.name = name;
+  if (slug !== undefined) updateData.slug = slug;
+  if (description !== undefined) updateData.description = description;
+  if (tradingPair !== undefined) updateData.tradingPair = tradingPair;
+  if (timeframe !== undefined) updateData.timeframe = timeframe;
+  if (defaultQuantity !== undefined) updateData.defaultQuantity = defaultQuantity;
+  if (isActive !== undefined) updateData.isActive = isActive;
+
+  if (Object.keys(updateData).length === 0) {
+    res.status(400).json({ error: "No fields to update" });
+    return;
+  }
+
+  const [strategy] = await db
+    .update(strategiesTable)
+    .set(updateData)
+    .where(eq(strategiesTable.id, strategyId))
+    .returning();
+
+  if (!strategy) {
+    res.status(404).json({ error: "Strategy not found" });
+    return;
+  }
+
+  res.json(withWebhookUrl(strategy));
+});
+
+router.post("/admin/strategies/:id/regenerate-secret", requireAdmin, async (req, res): Promise<void> => {
+  const strategyId = parseInt(req.params.id as string, 10);
+  if (isNaN(strategyId)) {
+    res.status(400).json({ error: "Invalid strategy ID" });
+    return;
+  }
+
+  const webhookSecret = generateWebhookSecret();
+
+  const [strategy] = await db
+    .update(strategiesTable)
+    .set({ webhookSecret })
+    .where(eq(strategiesTable.id, strategyId))
+    .returning();
+
+  if (!strategy) {
+    res.status(404).json({ error: "Strategy not found" });
+    return;
+  }
+
+  res.json(withWebhookUrl(strategy));
+});
+
+router.delete("/admin/strategies/:id", requireAdmin, async (req, res): Promise<void> => {
+  const strategyId = parseInt(req.params.id as string, 10);
+  if (isNaN(strategyId)) {
+    res.status(400).json({ error: "Invalid strategy ID" });
+    return;
+  }
+
+  await db.delete(strategiesTable).where(eq(strategiesTable.id, strategyId));
+  res.json({ success: true });
+});
+
+// ── User: Browse and Subscribe to Strategies ─────────────────────────────────
+
+router.get("/strategies", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session.userId!;
+
+  const strategies = await db.select().from(strategiesTable).where(eq(strategiesTable.isActive, true));
+
+  const subscriptions = await db
+    .select({ strategyId: userStrategiesTable.strategyId })
+    .from(userStrategiesTable)
+    .where(eq(userStrategiesTable.userId, userId));
+
+  const subscribedIds = new Set(subscriptions.map(s => s.strategyId));
+
+  const result = strategies.map(s => ({
+    id: s.id,
+    name: s.name,
+    slug: s.slug,
+    description: s.description,
+    tradingPair: s.tradingPair,
+    timeframe: s.timeframe,
+    defaultQuantity: s.defaultQuantity,
+    isActive: s.isActive,
+    isSubscribed: subscribedIds.has(s.id),
+    webhookUrl: `/api/webhook/tradingview/${s.slug}`,
+    createdAt: s.createdAt,
+  }));
+
+  res.json(result);
+});
+
+router.post("/strategies/:id/subscribe", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session.userId!;
+  const strategyId = parseInt(req.params.id as string, 10);
+  if (isNaN(strategyId)) {
+    res.status(400).json({ error: "Invalid strategy ID" });
+    return;
+  }
+
+  const [strategy] = await db
+    .select()
+    .from(strategiesTable)
+    .where(and(eq(strategiesTable.id, strategyId), eq(strategiesTable.isActive, true)))
+    .limit(1);
+
+  if (!strategy) {
+    res.status(404).json({ error: "Strategy not found or inactive" });
+    return;
+  }
+
+  const [existing] = await db
+    .select()
+    .from(userStrategiesTable)
+    .where(and(eq(userStrategiesTable.userId, userId), eq(userStrategiesTable.strategyId, strategyId)))
+    .limit(1);
+
+  if (existing) {
+    res.json({ message: "Already subscribed" });
+    return;
+  }
+
+  await db.insert(userStrategiesTable).values({ userId, strategyId });
+
+  res.status(201).json({ message: "Subscribed successfully" });
+});
+
+router.delete("/strategies/:id/unsubscribe", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session.userId!;
+  const strategyId = parseInt(req.params.id as string, 10);
+  if (isNaN(strategyId)) {
+    res.status(400).json({ error: "Invalid strategy ID" });
+    return;
+  }
+
+  await db
+    .delete(userStrategiesTable)
+    .where(and(eq(userStrategiesTable.userId, userId), eq(userStrategiesTable.strategyId, strategyId)));
+
+  res.json({ message: "Unsubscribed successfully" });
+});
+
+// ── Bootstrap: Create default strategy from legacy settings ───────────────────
+
+export async function bootstrapDefaultStrategy(): Promise<void> {
+  const existing = await db.select({ id: strategiesTable.id }).from(strategiesTable).limit(1);
+  if (existing.length > 0) return;
+
+  const [settings] = await db.select().from(strategySettingsTable).limit(1);
+  if (!settings) return;
+
+  const name = settings.strategyName || "Default Strategy";
+  const slug = name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
+
+  const [newStrategy] = await db.insert(strategiesTable).values({
+    name,
+    slug,
+    description: settings.description || null,
+    tradingPair: settings.tradingPairs?.[0] || null,
+    defaultQuantity: settings.defaultQuantity,
+    webhookSecret: generateWebhookSecret(),
+    isActive: settings.isActive,
+  }).returning();
+
+  if (!newStrategy) return;
+
+  const subscribedUsers = await db
+    .select({ id: usersTable.id })
+    .from(usersTable)
+    .where(eq(usersTable.isSubscribed, true));
+
+  if (subscribedUsers.length > 0) {
+    await db.insert(userStrategiesTable).values(
+      subscribedUsers.map(u => ({ userId: u.id, strategyId: newStrategy.id }))
+    ).onConflictDoNothing();
+  }
+}
+
+export default router;

@@ -1,53 +1,72 @@
 import { useEffect, useState } from "react";
 import { AdminLayout } from "@/components/layout/admin-layout";
-import { adminApi, type StrategySettings } from "@/lib/admin-fetch";
-import { Save, Webhook, X, Plus, Info } from "lucide-react";
+import { adminApi, type Strategy, type StrategyInput } from "@/lib/admin-fetch";
+import { Plus, Pencil, Trash2, X, Copy, Check, ToggleLeft, ToggleRight, RefreshCw, Webhook } from "lucide-react";
+import { cn } from "@/lib/utils";
 
-export default function AdminStrategyPage() {
-  const [settings, setSettings] = useState<StrategySettings | null>(null);
-  const [loading, setLoading] = useState(true);
+const emptyForm: StrategyInput = {
+  name: "",
+  slug: "",
+  description: "",
+  tradingPair: "",
+  timeframe: "",
+  defaultQuantity: "1",
+  isActive: true,
+};
+
+function copyToClipboard(text: string, onCopied: () => void) {
+  navigator.clipboard.writeText(text).then(onCopied).catch(() => {});
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={() => copyToClipboard(text, () => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}
+      className="ml-1 p-1 rounded hover:bg-muted transition-colors text-muted-foreground hover:text-foreground"
+      title="Copy"
+    >
+      {copied ? <Check className="w-3 h-3 text-green-400" /> : <Copy className="w-3 h-3" />}
+    </button>
+  );
+}
+
+function StrategyModal({
+  strategy,
+  onSave,
+  onClose,
+}: {
+  strategy: Strategy | null;
+  onSave: (data: StrategyInput) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [form, setForm] = useState<StrategyInput>(
+    strategy
+      ? {
+          name: strategy.name,
+          slug: strategy.slug,
+          description: strategy.description || "",
+          tradingPair: strategy.tradingPair || "",
+          timeframe: strategy.timeframe || "",
+          defaultQuantity: strategy.defaultQuantity,
+          isActive: strategy.isActive,
+        }
+      : emptyForm
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
 
-  const [form, setForm] = useState({
-    strategyName: "",
-    description: "",
-    defaultQuantity: "1",
-    isActive: true,
-  });
-  const [pairs, setPairs] = useState<string[]>([]);
-  const [newPair, setNewPair] = useState("");
-
-  useEffect(() => {
-    adminApi.getStrategy()
-      .then(data => {
-        setSettings(data);
-        setForm({
-          strategyName: data.strategyName,
-          description: data.description || "",
-          defaultQuantity: data.defaultQuantity,
-          isActive: data.isActive,
-        });
-        setPairs(data.tradingPairs);
-      })
-      .catch(e => setError(e.message))
-      .finally(() => setLoading(false));
-  }, []);
-
-  const handleSave = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    setSuccess("");
     setSaving(true);
     try {
-      const updated = await adminApi.updateStrategy({
+      await onSave({
         ...form,
-        tradingPairs: pairs,
+        slug: form.slug || form.name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, ""),
       });
-      setSettings(updated);
-      setSuccess("Strategy settings saved successfully.");
-      setTimeout(() => setSuccess(""), 3000);
+      onClose();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Save failed");
     } finally {
@@ -55,156 +74,352 @@ export default function AdminStrategyPage() {
     }
   };
 
-  const addPair = () => {
-    const p = newPair.trim().toUpperCase();
-    if (p && !pairs.includes(p)) {
-      setPairs(prev => [...prev, p]);
+  return (
+    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
+      <div className="bg-card border border-border rounded-xl w-full max-w-lg shadow-xl">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border">
+          <h2 className="text-sm font-semibold text-foreground">
+            {strategy ? `Edit "${strategy.name}"` : "Create Strategy"}
+          </h2>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          {error && <p className="text-sm text-destructive">{error}</p>}
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-muted-foreground mb-1">Strategy Name *</label>
+              <input
+                required
+                value={form.name}
+                onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
+                className="w-full px-3 py-1.5 text-sm bg-background border border-input rounded focus:outline-none focus:ring-1 focus:ring-primary"
+                placeholder="ETH 15min"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-muted-foreground mb-1">Slug (URL)</label>
+              <input
+                value={form.slug}
+                onChange={e => setForm(f => ({ ...f, slug: e.target.value }))}
+                className="w-full px-3 py-1.5 text-sm bg-background border border-input rounded focus:outline-none focus:ring-1 focus:ring-primary font-mono"
+                placeholder="eth-15min"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-muted-foreground mb-1">Description</label>
+            <textarea
+              value={form.description}
+              onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
+              rows={2}
+              className="w-full px-3 py-1.5 text-sm bg-background border border-input rounded focus:outline-none focus:ring-1 focus:ring-primary resize-none"
+              placeholder="Short description of this strategy"
+            />
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-muted-foreground mb-1">Trading Pair</label>
+              <input
+                value={form.tradingPair}
+                onChange={e => setForm(f => ({ ...f, tradingPair: e.target.value }))}
+                className="w-full px-3 py-1.5 text-sm bg-background border border-input rounded focus:outline-none focus:ring-1 focus:ring-primary font-mono"
+                placeholder="ETHUSD"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-muted-foreground mb-1">Timeframe</label>
+              <input
+                value={form.timeframe}
+                onChange={e => setForm(f => ({ ...f, timeframe: e.target.value }))}
+                className="w-full px-3 py-1.5 text-sm bg-background border border-input rounded focus:outline-none focus:ring-1 focus:ring-primary"
+                placeholder="15m"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-muted-foreground mb-1">Default Qty</label>
+              <input
+                value={form.defaultQuantity}
+                onChange={e => setForm(f => ({ ...f, defaultQuantity: e.target.value }))}
+                className="w-full px-3 py-1.5 text-sm bg-background border border-input rounded focus:outline-none focus:ring-1 focus:ring-primary"
+                placeholder="1"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              id="isActive"
+              checked={form.isActive}
+              onChange={e => setForm(f => ({ ...f, isActive: e.target.checked }))}
+              className="rounded border-input"
+            />
+            <label htmlFor="isActive" className="text-sm text-foreground">Active — accept incoming signals</label>
+          </div>
+
+          <div className="flex gap-2 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 py-2 text-sm border border-border rounded hover:bg-muted transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="flex-1 py-2 text-sm bg-primary text-primary-foreground rounded hover:opacity-90 transition-opacity disabled:opacity-50"
+            >
+              {saving ? "Saving…" : strategy ? "Save Changes" : "Create Strategy"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+export default function AdminStrategiesPage() {
+  const [strategies, setStrategies] = useState<Strategy[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [modal, setModal] = useState<{ open: boolean; strategy: Strategy | null }>({ open: false, strategy: null });
+  const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null);
+  const [actionLoading, setActionLoading] = useState<number | null>(null);
+
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+
+  useEffect(() => {
+    adminApi.getStrategies()
+      .then(setStrategies)
+      .catch(e => setError(e.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const handleSave = async (data: StrategyInput) => {
+    if (modal.strategy) {
+      const updated = await adminApi.updateStrategy2(modal.strategy.id, data);
+      setStrategies(prev => prev.map(s => s.id === modal.strategy!.id ? updated : s));
+    } else {
+      const created = await adminApi.createStrategy(data);
+      setStrategies(prev => [...prev, created]);
     }
-    setNewPair("");
   };
 
-  const removePair = (p: string) => setPairs(prev => prev.filter(x => x !== p));
+  const handleDelete = async (id: number) => {
+    setActionLoading(id);
+    try {
+      await adminApi.deleteStrategy(id);
+      setStrategies(prev => prev.filter(s => s.id !== id));
+      setDeleteConfirm(null);
+    } catch (e: unknown) {
+      alert(e instanceof Error ? e.message : "Delete failed");
+    } finally {
+      setActionLoading(null);
+    }
+  };
 
-  const webhookUrl = `${window.location.origin}/api/webhook/tradingview`;
+  const toggleActive = async (strategy: Strategy) => {
+    setActionLoading(strategy.id);
+    try {
+      const updated = await adminApi.updateStrategy2(strategy.id, { isActive: !strategy.isActive });
+      setStrategies(prev => prev.map(s => s.id === strategy.id ? updated : s));
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleRegenerateSecret = async (strategy: Strategy) => {
+    if (!confirm(`Regenerate webhook secret for "${strategy.name}"? The old secret will stop working immediately.`)) return;
+    setActionLoading(strategy.id);
+    try {
+      const updated = await adminApi.regenerateSecret(strategy.id);
+      setStrategies(prev => prev.map(s => s.id === strategy.id ? updated : s));
+    } catch (e: unknown) {
+      alert(e instanceof Error ? e.message : "Failed");
+    } finally {
+      setActionLoading(null);
+    }
+  };
 
   return (
     <AdminLayout>
-      <div className="p-6 max-w-2xl">
-        <div className="mb-6">
-          <h1 className="text-xl font-semibold text-foreground">Strategy Settings</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            Configure how your TradingView strategy is described and managed
-          </p>
+      <div className="p-6 max-w-5xl">
+        <div className="flex items-center justify-between mb-6">
+          <div>
+            <h1 className="text-xl font-semibold text-foreground">Strategies</h1>
+            <p className="text-sm text-muted-foreground mt-0.5">
+              Each strategy has its own webhook URL and secret for TradingView alerts
+            </p>
+          </div>
+          <button
+            onClick={() => setModal({ open: true, strategy: null })}
+            className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground text-sm font-medium rounded-lg hover:opacity-90 transition-opacity"
+          >
+            <Plus className="w-4 h-4" />
+            New Strategy
+          </button>
         </div>
+
+        {error && (
+          <div className="bg-destructive/10 border border-destructive/20 text-destructive text-sm rounded-lg p-4 mb-4">
+            {error}
+          </div>
+        )}
 
         {loading ? (
           <div className="flex items-center justify-center h-40">
             <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
           </div>
-        ) : (
-          <form onSubmit={handleSave} className="space-y-5">
-            {error && <div className="bg-destructive/10 border border-destructive/20 text-destructive text-sm rounded-lg p-3">{error}</div>}
-            {success && <div className="bg-green-500/10 border border-green-500/20 text-green-400 text-sm rounded-lg p-3">{success}</div>}
-
-            <div className="bg-card border border-border rounded-lg p-5 space-y-4">
-              <h2 className="text-sm font-semibold text-foreground border-b border-border pb-2">Strategy Information</h2>
-
-              <div>
-                <label className="block text-xs font-medium text-muted-foreground mb-1">Strategy Name</label>
-                <input
-                  value={form.strategyName}
-                  onChange={e => setForm(f => ({ ...f, strategyName: e.target.value }))}
-                  className="w-full px-3 py-2 text-sm bg-background border border-input rounded focus:outline-none focus:ring-1 focus:ring-primary"
-                  placeholder="My TradingView Strategy"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-muted-foreground mb-1">Description</label>
-                <textarea
-                  value={form.description}
-                  onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
-                  rows={3}
-                  className="w-full px-3 py-2 text-sm bg-background border border-input rounded focus:outline-none focus:ring-1 focus:ring-primary resize-none"
-                  placeholder="Describe your strategy to users…"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-muted-foreground mb-1">Default Quantity per Signal</label>
-                <input
-                  value={form.defaultQuantity}
-                  onChange={e => setForm(f => ({ ...f, defaultQuantity: e.target.value }))}
-                  className="w-full px-3 py-2 text-sm bg-background border border-input rounded focus:outline-none focus:ring-1 focus:ring-primary"
-                  placeholder="1"
-                />
-                <p className="text-xs text-muted-foreground mt-1">Number of contracts or units per TradingView signal (can be overridden in webhook payload)</p>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <input
-                  type="checkbox"
-                  id="isActive"
-                  checked={form.isActive}
-                  onChange={e => setForm(f => ({ ...f, isActive: e.target.checked }))}
-                  className="rounded border-input"
-                />
-                <label htmlFor="isActive" className="text-sm text-foreground">
-                  Strategy is active — accept incoming webhook signals
-                </label>
-              </div>
-            </div>
-
-            <div className="bg-card border border-border rounded-lg p-5 space-y-4">
-              <h2 className="text-sm font-semibold text-foreground border-b border-border pb-2">Allowed Trading Pairs</h2>
-              <p className="text-xs text-muted-foreground">
-                Informational list of pairs this strategy trades. The actual pair is determined by the TradingView signal.
-              </p>
-
-              <div className="flex flex-wrap gap-2">
-                {pairs.map(p => (
-                  <span key={p} className="flex items-center gap-1 px-2 py-1 bg-primary/10 text-primary text-xs font-mono rounded">
-                    {p}
-                    <button type="button" onClick={() => removePair(p)} className="ml-0.5 hover:text-destructive">
-                      <X className="w-3 h-3" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-
-              <div className="flex gap-2">
-                <input
-                  value={newPair}
-                  onChange={e => setNewPair(e.target.value)}
-                  onKeyDown={e => e.key === "Enter" && (e.preventDefault(), addPair())}
-                  className="flex-1 px-3 py-1.5 text-sm bg-background border border-input rounded focus:outline-none focus:ring-1 focus:ring-primary font-mono"
-                  placeholder="BTCUSDT"
-                />
-                <button
-                  type="button"
-                  onClick={addPair}
-                  className="flex items-center gap-1 px-3 py-1.5 border border-border rounded text-sm hover:bg-muted transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Add
-                </button>
-              </div>
-            </div>
-
-            <div className="bg-card border border-border rounded-lg p-5">
-              <div className="flex items-center gap-2 mb-3">
-                <Webhook className="w-4 h-4 text-primary" />
-                <h2 className="text-sm font-semibold text-foreground">Webhook Endpoint</h2>
-              </div>
-              <div className="bg-background border border-input rounded px-3 py-2 mb-3">
-                <code className="text-xs font-mono text-foreground">{webhookUrl}</code>
-              </div>
-              <div className="bg-amber-500/5 border border-amber-500/20 rounded-lg p-3 flex items-start gap-2">
-                <Info className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
-                <div className="text-xs text-muted-foreground">
-                  <strong className="text-foreground">Webhook secret</strong> is set via the <code className="font-mono text-primary bg-primary/10 px-1 rounded">WEBHOOK_SECRET</code> or <code className="font-mono text-primary bg-primary/10 px-1 rounded">SESSION_SECRET</code> environment variable.
-                  Set it in your environment settings to authenticate TradingView alerts.
-                </div>
-              </div>
-            </div>
-
+        ) : strategies.length === 0 ? (
+          <div className="bg-card border border-dashed border-border rounded-xl py-16 text-center">
+            <Webhook className="w-8 h-8 text-muted-foreground mx-auto mb-3" />
+            <p className="text-sm text-muted-foreground mb-3">No strategies yet</p>
             <button
-              type="submit"
-              disabled={saving}
-              className="flex items-center gap-2 px-5 py-2.5 bg-primary text-primary-foreground text-sm font-medium rounded-lg hover:opacity-90 transition-opacity disabled:opacity-50"
+              onClick={() => setModal({ open: true, strategy: null })}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground text-sm font-medium rounded-lg hover:opacity-90"
             >
-              <Save className="w-4 h-4" />
-              {saving ? "Saving…" : "Save Settings"}
+              <Plus className="w-4 h-4" />
+              Create your first strategy
             </button>
-          </form>
-        )}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {strategies.map(strategy => {
+              const webhookUrl = `${origin}/api/webhook/tradingview/${strategy.slug}`;
+              return (
+                <div
+                  key={strategy.id}
+                  className={cn(
+                    "bg-card border rounded-lg p-4",
+                    strategy.isActive ? "border-border" : "border-border opacity-60"
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-4 mb-3">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div className={cn(
+                        "w-2 h-2 rounded-full mt-1.5 shrink-0",
+                        strategy.isActive ? "bg-green-400" : "bg-muted-foreground"
+                      )} />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="font-semibold text-foreground text-sm">{strategy.name}</h3>
+                          <span className="text-[10px] font-mono text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                            {strategy.slug}
+                          </span>
+                          {strategy.tradingPair && (
+                            <span className="text-[10px] font-mono text-primary bg-primary/10 px-1.5 py-0.5 rounded">
+                              {strategy.tradingPair}
+                            </span>
+                          )}
+                          {strategy.timeframe && (
+                            <span className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                              {strategy.timeframe}
+                            </span>
+                          )}
+                        </div>
+                        {strategy.description && (
+                          <p className="text-xs text-muted-foreground mt-0.5">{strategy.description}</p>
+                        )}
+                      </div>
+                    </div>
 
-        {settings && (
-          <p className="text-xs text-muted-foreground mt-4">
-            Last updated: {new Date(settings.updatedAt).toLocaleString()}
-          </p>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        onClick={() => toggleActive(strategy)}
+                        disabled={actionLoading === strategy.id}
+                        className="p-1.5 rounded hover:bg-muted transition-colors disabled:opacity-40"
+                        title={strategy.isActive ? "Deactivate" : "Activate"}
+                      >
+                        {strategy.isActive
+                          ? <ToggleRight className="w-4 h-4 text-primary" />
+                          : <ToggleLeft className="w-4 h-4 text-muted-foreground" />}
+                      </button>
+                      <button
+                        onClick={() => setModal({ open: true, strategy })}
+                        className="p-1.5 rounded hover:bg-muted transition-colors"
+                        title="Edit"
+                      >
+                        <Pencil className="w-4 h-4 text-muted-foreground" />
+                      </button>
+                      {deleteConfirm === strategy.id ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => handleDelete(strategy.id)}
+                            disabled={actionLoading === strategy.id}
+                            className="px-2 py-1 text-[11px] bg-destructive text-white rounded font-medium"
+                          >
+                            Confirm
+                          </button>
+                          <button onClick={() => setDeleteConfirm(null)} className="px-2 py-1 text-[11px] border border-border rounded">
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => setDeleteConfirm(strategy.id)}
+                          className="p-1.5 rounded hover:bg-muted transition-colors"
+                          title="Delete"
+                        >
+                          <Trash2 className="w-4 h-4 text-muted-foreground hover:text-destructive transition-colors" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 border-t border-border pt-3">
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Webhook URL</span>
+                      </div>
+                      <div className="flex items-center gap-1 bg-background border border-input rounded px-2.5 py-1.5">
+                        <code className="text-xs font-mono text-foreground flex-1 truncate">{webhookUrl}</code>
+                        <CopyButton text={webhookUrl} />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Webhook Secret</span>
+                        <button
+                          onClick={() => handleRegenerateSecret(strategy)}
+                          disabled={actionLoading === strategy.id}
+                          className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground transition-colors disabled:opacity-40"
+                          title="Regenerate secret"
+                        >
+                          <RefreshCw className="w-2.5 h-2.5" />
+                          Regenerate
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-1 bg-background border border-input rounded px-2.5 py-1.5">
+                        <code className="text-xs font-mono text-muted-foreground flex-1 truncate">{strategy.webhookSecret}</code>
+                        <CopyButton text={strategy.webhookSecret} />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-2 flex items-center gap-4 text-[11px] text-muted-foreground">
+                    <span>Default qty: <span className="font-mono text-foreground">{strategy.defaultQuantity}</span></span>
+                    <span>Created: {new Date(strategy.createdAt).toLocaleDateString()}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         )}
       </div>
+
+      {modal.open && (
+        <StrategyModal
+          strategy={modal.strategy}
+          onSave={handleSave}
+          onClose={() => setModal({ open: false, strategy: null })}
+        />
+      )}
     </AdminLayout>
   );
 }

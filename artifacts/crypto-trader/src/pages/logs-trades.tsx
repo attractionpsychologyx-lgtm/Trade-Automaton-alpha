@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useGetTradeLogs, getGetTradeLogsQueryKey } from "@workspace/api-client-react";
+import { useGetTradeLogs, getGetTradeLogsQueryKey, useGetStrategies } from "@workspace/api-client-react";
 import { AppLayout } from "@/components/layout/app-layout";
 import { cn } from "@/lib/utils";
 import { ChevronLeft, ChevronRight, TrendingUp, TrendingDown } from "lucide-react";
@@ -12,7 +12,9 @@ export default function TradeLogsPage() {
     { page, limit },
     { query: { queryKey: getGetTradeLogsQueryKey({ page, limit }) } }
   );
+  const { data: strategies = [] } = useGetStrategies();
 
+  const strategyMap = Object.fromEntries(strategies.map(s => [s.id, s.name]));
   const totalPages = data ? Math.ceil(data.total / limit) : 1;
 
   return (
@@ -31,6 +33,7 @@ export default function TradeLogsPage() {
               <thead>
                 <tr className="border-b border-border">
                   <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">Time</th>
+                  <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">Strategy</th>
                   <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">Symbol</th>
                   <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">Action</th>
                   <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">Quantity</th>
@@ -42,14 +45,14 @@ export default function TradeLogsPage() {
               <tbody className="divide-y divide-border">
                 {isLoading && (
                   <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground text-sm">
+                    <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground text-sm">
                       Loading...
                     </td>
                   </tr>
                 )}
                 {!isLoading && !data?.trades.length && (
                   <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground text-sm">
+                    <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground text-sm">
                       No trades yet. Start trading to see logs here.
                     </td>
                   </tr>
@@ -58,6 +61,15 @@ export default function TradeLogsPage() {
                   <tr key={trade.id} className="hover:bg-muted/20 transition-colors">
                     <td className="px-4 py-3 text-xs text-muted-foreground font-mono">
                       {new Date(trade.createdAt).toLocaleString()}
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      {trade.strategyId && strategyMap[trade.strategyId] ? (
+                        <span className="px-1.5 py-0.5 bg-primary/10 text-primary rounded font-medium text-[10px]">
+                          {strategyMap[trade.strategyId]}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
                     </td>
                     <td className="px-4 py-3 font-mono font-medium text-foreground text-xs">{trade.symbol}</td>
                     <td className="px-4 py-3">

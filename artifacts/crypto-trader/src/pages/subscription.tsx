@@ -1,7 +1,7 @@
-import { useGetSubscription, useActivateSubscription, useCancelSubscription, getGetSubscriptionQueryKey } from "@workspace/api-client-react";
+import { useGetSubscription, useActivateSubscription, useCancelSubscription, getGetSubscriptionQueryKey, useGetStrategies, useSubscribeToStrategy, useUnsubscribeFromStrategy, getGetStrategiesQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AppLayout } from "@/components/layout/app-layout";
-import { Check, CreditCard, Zap, Shield, Crown } from "lucide-react";
+import { Check, CreditCard, Zap, Shield, Crown, Webhook, Clock, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const plans = [
@@ -57,6 +57,9 @@ export default function SubscriptionPage() {
   const { data: subscription } = useGetSubscription();
   const activateSubscription = useActivateSubscription();
   const cancelSubscription = useCancelSubscription();
+  const { data: strategies = [] } = useGetStrategies();
+  const subscribeToStrategy = useSubscribeToStrategy();
+  const unsubscribeFromStrategy = useUnsubscribeFromStrategy();
 
   const handleActivate = (plan: string) => {
     activateSubscription.mutate(
@@ -78,12 +81,26 @@ export default function SubscriptionPage() {
     });
   };
 
+  const handleSubscribeStrategy = (id: number) => {
+    subscribeToStrategy.mutate(
+      { id },
+      { onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetStrategiesQueryKey() }) }
+    );
+  };
+
+  const handleUnsubscribeStrategy = (id: number) => {
+    unsubscribeFromStrategy.mutate(
+      { id },
+      { onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetStrategiesQueryKey() }) }
+    );
+  };
+
   return (
     <AppLayout>
       <div className="p-6 max-w-4xl">
         <div className="mb-6">
-          <h1 className="text-xl font-semibold text-foreground">Subscription</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">Choose a plan to enable automated trading</p>
+          <h1 className="text-xl font-semibold text-foreground">Subscription & Strategies</h1>
+          <p className="text-sm text-muted-foreground mt-0.5">Choose a plan and subscribe to trading strategies</p>
         </div>
 
         {subscription?.isSubscribed && (
@@ -118,7 +135,7 @@ export default function SubscriptionPage() {
           Demo mode: Subscription is simulated. No real payment is processed.
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
           {plans.map(plan => {
             const Icon = plan.icon;
             const isCurrent = subscription?.isSubscribed && subscription.plan === plan.id;
@@ -189,6 +206,87 @@ export default function SubscriptionPage() {
             );
           })}
         </div>
+
+        {strategies.length > 0 && (
+          <div>
+            <div className="flex items-center gap-2 mb-4">
+              <Webhook className="w-4 h-4 text-primary" />
+              <h2 className="text-base font-semibold text-foreground">Available Strategies</h2>
+              <span className="text-xs text-muted-foreground">
+                — subscribe to receive automatic trades when signals fire
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {strategies.map(strategy => (
+                <div
+                  key={strategy.id}
+                  className={cn(
+                    "bg-card border rounded-lg p-4 flex flex-col gap-3",
+                    strategy.isSubscribed ? "border-primary/30" : "border-border"
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-sm font-semibold text-foreground">{strategy.name}</span>
+                        {strategy.isSubscribed && (
+                          <span className="text-[10px] font-medium text-primary bg-primary/10 px-1.5 py-0.5 rounded">
+                            Subscribed
+                          </span>
+                        )}
+                      </div>
+                      {strategy.description && (
+                        <p className="text-xs text-muted-foreground mt-0.5">{strategy.description}</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
+                    {strategy.tradingPair && (
+                      <span className="flex items-center gap-1">
+                        <TrendingUp className="w-3 h-3" />
+                        {strategy.tradingPair}
+                      </span>
+                    )}
+                    {strategy.timeframe && (
+                      <span className="flex items-center gap-1">
+                        <Clock className="w-3 h-3" />
+                        {strategy.timeframe}
+                      </span>
+                    )}
+                    <span className="font-mono">qty: {strategy.defaultQuantity}</span>
+                  </div>
+
+                  {strategy.isSubscribed ? (
+                    <button
+                      onClick={() => handleUnsubscribeStrategy(strategy.id)}
+                      disabled={unsubscribeFromStrategy.isPending}
+                      className="w-full py-1.5 text-xs border border-destructive/20 text-destructive rounded hover:bg-destructive/10 transition-colors disabled:opacity-50"
+                    >
+                      Unsubscribe
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => handleSubscribeStrategy(strategy.id)}
+                      disabled={subscribeToStrategy.isPending || !subscription?.isSubscribed}
+                      className="w-full py-1.5 text-xs bg-primary text-primary-foreground rounded hover:opacity-90 transition-opacity disabled:opacity-50"
+                      title={!subscription?.isSubscribed ? "Active subscription required" : undefined}
+                    >
+                      {!subscription?.isSubscribed ? "Subscribe to a plan first" : "Subscribe"}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {strategies.length === 0 && (
+          <div className="border border-dashed border-border rounded-lg p-6 text-center">
+            <Webhook className="w-6 h-6 text-muted-foreground mx-auto mb-2" />
+            <p className="text-sm text-muted-foreground">No strategies available yet. Ask your admin to create one.</p>
+          </div>
+        )}
       </div>
     </AppLayout>
   );

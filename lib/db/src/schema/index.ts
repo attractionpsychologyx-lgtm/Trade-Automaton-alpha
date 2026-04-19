@@ -4,3 +4,4 @@ export * from "./tradeLogs";
 export * from "./webhookLogs";
 export * from "./plans";
 export * from "./strategySettings";
+export * from "./strategies";

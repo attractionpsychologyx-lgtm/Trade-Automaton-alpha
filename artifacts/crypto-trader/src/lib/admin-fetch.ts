@@ -32,6 +32,15 @@ export const adminApi = {
   getStrategy: () => adminFetch<StrategySettings>("/admin/strategy"),
   updateStrategy: (data: Partial<StrategySettings>) =>
     adminFetch<StrategySettings>("/admin/strategy", { method: "PATCH", body: JSON.stringify(data) }),
+  getStrategies: () => adminFetch<Strategy[]>("/admin/strategies"),
+  createStrategy: (data: StrategyInput) =>
+    adminFetch<Strategy>("/admin/strategies", { method: "POST", body: JSON.stringify(data) }),
+  updateStrategy2: (id: number, data: Partial<StrategyInput>) =>
+    adminFetch<Strategy>(`/admin/strategies/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  deleteStrategy: (id: number) =>
+    adminFetch<{ success: boolean }>(`/admin/strategies/${id}`, { method: "DELETE" }),
+  regenerateSecret: (id: number) =>
+    adminFetch<Strategy>(`/admin/strategies/${id}/regenerate-secret`, { method: "POST" }),
 };
 
 export interface AdminStats {
@@ -95,4 +104,29 @@ export interface StrategySettings {
   defaultQuantity: string;
   isActive: boolean;
   updatedAt: string;
+}
+
+export interface Strategy {
+  id: number;
+  name: string;
+  slug: string;
+  description: string | null;
+  tradingPair: string | null;
+  timeframe: string | null;
+  defaultQuantity: string;
+  webhookSecret: string;
+  webhookUrl: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StrategyInput {
+  name: string;
+  slug: string;
+  description?: string;
+  tradingPair?: string;
+  timeframe?: string;
+  defaultQuantity?: string;
+  isActive?: boolean;
 }

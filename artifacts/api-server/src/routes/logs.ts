@@ -31,6 +31,7 @@ router.get("/logs/trades", requireAuth, async (req, res): Promise<void> => {
     trades: trades.map(t => ({
       id: t.id,
       userId: t.userId,
+      strategyId: t.strategyId,
       symbol: t.symbol,
       action: t.action,
       quantity: t.quantity,
@@ -67,6 +68,7 @@ router.get("/logs/webhooks", requireAuth, async (req, res): Promise<void> => {
   res.json({
     webhooks: webhooks.map(w => ({
       id: w.id,
+      strategyId: w.strategyId,
       action: w.action,
       symbol: w.symbol,
       price: w.price,

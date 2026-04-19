@@ -26,6 +26,8 @@ tags:
     description: Trade and webhook logs
   - name: dashboard
     description: Dashboard summary data
+  - name: strategies
+    description: Trading strategy management
 
 paths:
   /healthz:
@@ -294,7 +296,7 @@ paths:
     post:
       operationId: tradingViewWebhook
       tags: [webhook]
-      summary: Receive TradingView alert webhook
+      summary: Receive TradingView alert webhook (legacy, all subscribed users)
       requestBody:
         required: true
         content:
@@ -308,6 +310,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/WebhookResult"
+
+  /webhook/tradingview/{strategySlug}:
+    post:
+      operationId: tradingViewStrategyWebhook
+      tags: [webhook]
+      summary: Receive TradingView alert webhook for a specific strategy
+      parameters:
+        - name: strategySlug
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TradingViewPayload"
+      responses:
+        "200":
+          description: Webhook processed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookResult"
+        "404":
+          description: Strategy not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /logs/trades:
     get:
@@ -385,6 +418,176 @@ paths:
                 items:
                   $ref: "#/components/schemas/ActivityItem"
 
+  /strategies:
+    get:
+      operationId: getStrategies
+      tags: [strategies]
+      summary: List all active strategies with subscription status for the current user
+      responses:
+        "200":
+          description: List of strategies
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StrategyWithSubscription"
+
+  /strategies/{id}/subscribe:
+    post:
+      operationId: subscribeToStrategy
+      tags: [strategies]
+      summary: Subscribe current user to a strategy
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "201":
+          description: Subscribed successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+        "404":
+          description: Strategy not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /strategies/{id}/unsubscribe:
+    delete:
+      operationId: unsubscribeFromStrategy
+      tags: [strategies]
+      summary: Unsubscribe current user from a strategy
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Unsubscribed successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+
+  /admin/strategies:
+    get:
+      operationId: adminListStrategies
+      tags: [admin]
+      summary: List all strategies (admin)
+      responses:
+        "200":
+          description: List of all strategies
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Strategy"
+    post:
+      operationId: adminCreateStrategy
+      tags: [admin]
+      summary: Create a new strategy (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminStrategyCreateInput"
+      responses:
+        "201":
+          description: Strategy created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Strategy"
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /admin/strategies/{id}:
+    patch:
+      operationId: adminUpdateStrategy
+      tags: [admin]
+      summary: Update a strategy (admin)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminStrategyUpdateInput"
+      responses:
+        "200":
+          description: Strategy updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Strategy"
+        "404":
+          description: Strategy not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: adminDeleteStrategy
+      tags: [admin]
+      summary: Delete a strategy (admin)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Strategy deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResponse"
+
+  /admin/strategies/{id}/regenerate-secret:
+    post:
+      operationId: adminRegenerateStrategySecret
+      tags: [admin]
+      summary: Regenerate webhook secret for a strategy (admin)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Secret regenerated, new strategy returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Strategy"
+        "404":
+          description: Strategy not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
 components:
   schemas:
     HealthStatus:
@@ -409,6 +612,13 @@ components:
         message:
           type: string
       required: [message]
+
+    SuccessResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+      required: [success]
 
     RegisterBody:
       type: object
@@ -605,6 +815,9 @@ components:
           type: integer
         userId:
           type: integer
+        strategyId:
+          type: integer
+          nullable: true
         symbol:
           type: string
         action:
@@ -650,6 +863,9 @@ components:
       properties:
         id:
           type: integer
+        strategyId:
+          type: integer
+          nullable: true
         action:
           type: string
         symbol:
@@ -733,3 +949,107 @@ components:
           type: string
           format: date-time
       required: [id, type, title, description, createdAt]
+
+    Strategy:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        slug:
+          type: string
+        description:
+          type: string
+          nullable: true
+        tradingPair:
+          type: string
+          nullable: true
+        timeframe:
+          type: string
+          nullable: true
+        defaultQuantity:
+          type: string
+        webhookSecret:
+          type: string
+        webhookUrl:
+          type: string
+        isActive:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required: [id, name, slug, defaultQuantity, webhookSecret, webhookUrl, isActive, createdAt, updatedAt]
+
+    AdminStrategyCreateInput:
+      type: object
+      properties:
+        name:
+          type: string
+        slug:
+          type: string
+          pattern: '^[a-z0-9-]+$'
+        description:
+          type: string
+        tradingPair:
+          type: string
+        timeframe:
+          type: string
+        defaultQuantity:
+          type: string
+        isActive:
+          type: boolean
+      required: [name, slug]
+
+    AdminStrategyUpdateInput:
+      type: object
+      properties:
+        name:
+          type: string
+        slug:
+          type: string
+          pattern: '^[a-z0-9-]+$'
+        description:
+          type: string
+        tradingPair:
+          type: string
+        timeframe:
+          type: string
+        defaultQuantity:
+          type: string
+        isActive:
+          type: boolean
+
+    StrategyWithSubscription:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        slug:
+          type: string
+        description:
+          type: string
+          nullable: true
+        tradingPair:
+          type: string
+          nullable: true
+        timeframe:
+          type: string
+          nullable: true
+        defaultQuantity:
+          type: string
+        isActive:
+          type: boolean
+        isSubscribed:
+          type: boolean
+        webhookUrl:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, name, slug, defaultQuantity, isActive, isSubscribed, webhookUrl, createdAt]

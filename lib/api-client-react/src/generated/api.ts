@@ -19,6 +19,8 @@ import type {
 import type {
   ActivateSubscriptionBody,
   ActivityItem,
+  AdminStrategyCreateInput,
+  AdminStrategyUpdateInput,
   ApiKeyInfo,
   ApiKeyVerifyResult,
   AuthResponse,
@@ -32,7 +34,10 @@ import type {
   MessageResponse,
   RegisterBody,
   SaveApiKeyBody,
+  Strategy,
+  StrategyWithSubscription,
   Subscription,
+  SuccessResponse,
   TradeLogsResponse,
   TradingStatus,
   TradingViewPayload,
@@ -1337,7 +1342,7 @@ export const useDisableTrading = <
 };
 
 /**
- * @summary Receive TradingView alert webhook
+ * @summary Receive TradingView alert webhook (legacy, all subscribed users)
  */
 export const getTradingViewWebhookUrl = () => {
   return `/api/webhook/tradingview`;
@@ -1400,7 +1405,7 @@ export type TradingViewWebhookMutationBody = BodyType<TradingViewPayload>;
 export type TradingViewWebhookMutationError = ErrorType<unknown>;
 
 /**
- * @summary Receive TradingView alert webhook
+ * @summary Receive TradingView alert webhook (legacy, all subscribed users)
  */
 export const useTradingViewWebhook = <
   TError = ErrorType<unknown>,
@@ -1420,6 +1425,97 @@ export const useTradingViewWebhook = <
   TContext
 > => {
   return useMutation(getTradingViewWebhookMutationOptions(options));
+};
+
+/**
+ * @summary Receive TradingView alert webhook for a specific strategy
+ */
+export const getTradingViewStrategyWebhookUrl = (strategySlug: string) => {
+  return `/api/webhook/tradingview/${strategySlug}`;
+};
+
+export const tradingViewStrategyWebhook = async (
+  strategySlug: string,
+  tradingViewPayload: TradingViewPayload,
+  options?: RequestInit,
+): Promise<WebhookResult> => {
+  return customFetch<WebhookResult>(
+    getTradingViewStrategyWebhookUrl(strategySlug),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(tradingViewPayload),
+    },
+  );
+};
+
+export const getTradingViewStrategyWebhookMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof tradingViewStrategyWebhook>>,
+    TError,
+    { strategySlug: string; data: BodyType<TradingViewPayload> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof tradingViewStrategyWebhook>>,
+  TError,
+  { strategySlug: string; data: BodyType<TradingViewPayload> },
+  TContext
+> => {
+  const mutationKey = ["tradingViewStrategyWebhook"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof tradingViewStrategyWebhook>>,
+    { strategySlug: string; data: BodyType<TradingViewPayload> }
+  > = (props) => {
+    const { strategySlug, data } = props ?? {};
+
+    return tradingViewStrategyWebhook(strategySlug, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TradingViewStrategyWebhookMutationResult = NonNullable<
+  Awaited<ReturnType<typeof tradingViewStrategyWebhook>>
+>;
+export type TradingViewStrategyWebhookMutationBody =
+  BodyType<TradingViewPayload>;
+export type TradingViewStrategyWebhookMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Receive TradingView alert webhook for a specific strategy
+ */
+export const useTradingViewStrategyWebhook = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof tradingViewStrategyWebhook>>,
+    TError,
+    { strategySlug: string; data: BodyType<TradingViewPayload> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof tradingViewStrategyWebhook>>,
+  TError,
+  { strategySlug: string; data: BodyType<TradingViewPayload> },
+  TContext
+> => {
+  return useMutation(getTradingViewStrategyWebhookMutationOptions(options));
 };
 
 /**
@@ -1759,3 +1855,665 @@ export function useGetRecentActivity<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary List all active strategies with subscription status for the current user
+ */
+export const getGetStrategiesUrl = () => {
+  return `/api/strategies`;
+};
+
+export const getStrategies = async (
+  options?: RequestInit,
+): Promise<StrategyWithSubscription[]> => {
+  return customFetch<StrategyWithSubscription[]>(getGetStrategiesUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetStrategiesQueryKey = () => {
+  return [`/api/strategies`] as const;
+};
+
+export const getGetStrategiesQueryOptions = <
+  TData = Awaited<ReturnType<typeof getStrategies>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getStrategies>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetStrategiesQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getStrategies>>> = ({
+    signal,
+  }) => getStrategies({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getStrategies>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetStrategiesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getStrategies>>
+>;
+export type GetStrategiesQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List all active strategies with subscription status for the current user
+ */
+
+export function useGetStrategies<
+  TData = Awaited<ReturnType<typeof getStrategies>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getStrategies>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetStrategiesQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Subscribe current user to a strategy
+ */
+export const getSubscribeToStrategyUrl = (id: number) => {
+  return `/api/strategies/${id}/subscribe`;
+};
+
+export const subscribeToStrategy = async (
+  id: number,
+  options?: RequestInit,
+): Promise<MessageResponse> => {
+  return customFetch<MessageResponse>(getSubscribeToStrategyUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getSubscribeToStrategyMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof subscribeToStrategy>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof subscribeToStrategy>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  const mutationKey = ["subscribeToStrategy"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof subscribeToStrategy>>,
+    { id: number }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return subscribeToStrategy(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SubscribeToStrategyMutationResult = NonNullable<
+  Awaited<ReturnType<typeof subscribeToStrategy>>
+>;
+
+export type SubscribeToStrategyMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Subscribe current user to a strategy
+ */
+export const useSubscribeToStrategy = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof subscribeToStrategy>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof subscribeToStrategy>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  return useMutation(getSubscribeToStrategyMutationOptions(options));
+};
+
+/**
+ * @summary Unsubscribe current user from a strategy
+ */
+export const getUnsubscribeFromStrategyUrl = (id: number) => {
+  return `/api/strategies/${id}/unsubscribe`;
+};
+
+export const unsubscribeFromStrategy = async (
+  id: number,
+  options?: RequestInit,
+): Promise<MessageResponse> => {
+  return customFetch<MessageResponse>(getUnsubscribeFromStrategyUrl(id), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getUnsubscribeFromStrategyMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof unsubscribeFromStrategy>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof unsubscribeFromStrategy>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  const mutationKey = ["unsubscribeFromStrategy"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof unsubscribeFromStrategy>>,
+    { id: number }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return unsubscribeFromStrategy(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UnsubscribeFromStrategyMutationResult = NonNullable<
+  Awaited<ReturnType<typeof unsubscribeFromStrategy>>
+>;
+
+export type UnsubscribeFromStrategyMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Unsubscribe current user from a strategy
+ */
+export const useUnsubscribeFromStrategy = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof unsubscribeFromStrategy>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof unsubscribeFromStrategy>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  return useMutation(getUnsubscribeFromStrategyMutationOptions(options));
+};
+
+/**
+ * @summary List all strategies (admin)
+ */
+export const getAdminListStrategiesUrl = () => {
+  return `/api/admin/strategies`;
+};
+
+export const adminListStrategies = async (
+  options?: RequestInit,
+): Promise<Strategy[]> => {
+  return customFetch<Strategy[]>(getAdminListStrategiesUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getAdminListStrategiesQueryKey = () => {
+  return [`/api/admin/strategies`] as const;
+};
+
+export const getAdminListStrategiesQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminListStrategies>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof adminListStrategies>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAdminListStrategiesQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof adminListStrategies>>
+  > = ({ signal }) => adminListStrategies({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminListStrategies>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type AdminListStrategiesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof adminListStrategies>>
+>;
+export type AdminListStrategiesQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List all strategies (admin)
+ */
+
+export function useAdminListStrategies<
+  TData = Awaited<ReturnType<typeof adminListStrategies>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof adminListStrategies>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getAdminListStrategiesQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Create a new strategy (admin)
+ */
+export const getAdminCreateStrategyUrl = () => {
+  return `/api/admin/strategies`;
+};
+
+export const adminCreateStrategy = async (
+  adminStrategyCreateInput: AdminStrategyCreateInput,
+  options?: RequestInit,
+): Promise<Strategy> => {
+  return customFetch<Strategy>(getAdminCreateStrategyUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(adminStrategyCreateInput),
+  });
+};
+
+export const getAdminCreateStrategyMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminCreateStrategy>>,
+    TError,
+    { data: BodyType<AdminStrategyCreateInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminCreateStrategy>>,
+  TError,
+  { data: BodyType<AdminStrategyCreateInput> },
+  TContext
+> => {
+  const mutationKey = ["adminCreateStrategy"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminCreateStrategy>>,
+    { data: BodyType<AdminStrategyCreateInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return adminCreateStrategy(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminCreateStrategyMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminCreateStrategy>>
+>;
+export type AdminCreateStrategyMutationBody =
+  BodyType<AdminStrategyCreateInput>;
+export type AdminCreateStrategyMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Create a new strategy (admin)
+ */
+export const useAdminCreateStrategy = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminCreateStrategy>>,
+    TError,
+    { data: BodyType<AdminStrategyCreateInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof adminCreateStrategy>>,
+  TError,
+  { data: BodyType<AdminStrategyCreateInput> },
+  TContext
+> => {
+  return useMutation(getAdminCreateStrategyMutationOptions(options));
+};
+
+/**
+ * @summary Update a strategy (admin)
+ */
+export const getAdminUpdateStrategyUrl = (id: number) => {
+  return `/api/admin/strategies/${id}`;
+};
+
+export const adminUpdateStrategy = async (
+  id: number,
+  adminStrategyUpdateInput: AdminStrategyUpdateInput,
+  options?: RequestInit,
+): Promise<Strategy> => {
+  return customFetch<Strategy>(getAdminUpdateStrategyUrl(id), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(adminStrategyUpdateInput),
+  });
+};
+
+export const getAdminUpdateStrategyMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminUpdateStrategy>>,
+    TError,
+    { id: number; data: BodyType<AdminStrategyUpdateInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminUpdateStrategy>>,
+  TError,
+  { id: number; data: BodyType<AdminStrategyUpdateInput> },
+  TContext
+> => {
+  const mutationKey = ["adminUpdateStrategy"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminUpdateStrategy>>,
+    { id: number; data: BodyType<AdminStrategyUpdateInput> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return adminUpdateStrategy(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminUpdateStrategyMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminUpdateStrategy>>
+>;
+export type AdminUpdateStrategyMutationBody =
+  BodyType<AdminStrategyUpdateInput>;
+export type AdminUpdateStrategyMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Update a strategy (admin)
+ */
+export const useAdminUpdateStrategy = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminUpdateStrategy>>,
+    TError,
+    { id: number; data: BodyType<AdminStrategyUpdateInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof adminUpdateStrategy>>,
+  TError,
+  { id: number; data: BodyType<AdminStrategyUpdateInput> },
+  TContext
+> => {
+  return useMutation(getAdminUpdateStrategyMutationOptions(options));
+};
+
+/**
+ * @summary Delete a strategy (admin)
+ */
+export const getAdminDeleteStrategyUrl = (id: number) => {
+  return `/api/admin/strategies/${id}`;
+};
+
+export const adminDeleteStrategy = async (
+  id: number,
+  options?: RequestInit,
+): Promise<SuccessResponse> => {
+  return customFetch<SuccessResponse>(getAdminDeleteStrategyUrl(id), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getAdminDeleteStrategyMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminDeleteStrategy>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminDeleteStrategy>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  const mutationKey = ["adminDeleteStrategy"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminDeleteStrategy>>,
+    { id: number }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return adminDeleteStrategy(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminDeleteStrategyMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminDeleteStrategy>>
+>;
+
+export type AdminDeleteStrategyMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Delete a strategy (admin)
+ */
+export const useAdminDeleteStrategy = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminDeleteStrategy>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof adminDeleteStrategy>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  return useMutation(getAdminDeleteStrategyMutationOptions(options));
+};
+
+/**
+ * @summary Regenerate webhook secret for a strategy (admin)
+ */
+export const getAdminRegenerateStrategySecretUrl = (id: number) => {
+  return `/api/admin/strategies/${id}/regenerate-secret`;
+};
+
+export const adminRegenerateStrategySecret = async (
+  id: number,
+  options?: RequestInit,
+): Promise<Strategy> => {
+  return customFetch<Strategy>(getAdminRegenerateStrategySecretUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getAdminRegenerateStrategySecretMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminRegenerateStrategySecret>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminRegenerateStrategySecret>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  const mutationKey = ["adminRegenerateStrategySecret"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminRegenerateStrategySecret>>,
+    { id: number }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return adminRegenerateStrategySecret(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminRegenerateStrategySecretMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminRegenerateStrategySecret>>
+>;
+
+export type AdminRegenerateStrategySecretMutationError =
+  ErrorType<ErrorResponse>;
+
+/**
+ * @summary Regenerate webhook secret for a strategy (admin)
+ */
+export const useAdminRegenerateStrategySecret = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminRegenerateStrategySecret>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof adminRegenerateStrategySecret>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  return useMutation(getAdminRegenerateStrategySecretMutationOptions(options));
+};
