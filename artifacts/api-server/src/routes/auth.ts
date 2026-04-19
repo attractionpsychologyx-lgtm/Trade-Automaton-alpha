@@ -120,6 +120,8 @@ router.get("/auth/me", async (req, res): Promise<void> => {
     id: user.id,
     email: user.email,
     name: user.name,
+    isAdmin: user.isAdmin,
+    isBanned: user.isBanned,
     isSubscribed: user.isSubscribed,
     tradingEnabled: user.tradingEnabled,
     selectedAlgorithm: user.selectedAlgorithm,

@@ -10,6 +10,8 @@ export interface User {
   id: number;
   email: string;
   name: string;
+  isAdmin: boolean;
+  isBanned: boolean;
   isSubscribed: boolean;
   tradingEnabled: boolean;
   selectedAlgorithm?: string | null;

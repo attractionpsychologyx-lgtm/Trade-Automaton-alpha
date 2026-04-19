@@ -451,6 +451,10 @@ components:
           type: string
         name:
           type: string
+        isAdmin:
+          type: boolean
+        isBanned:
+          type: boolean
         isSubscribed:
           type: boolean
         tradingEnabled:
@@ -461,7 +465,7 @@ components:
         createdAt:
           type: string
           format: date-time
-      required: [id, email, name, isSubscribed, tradingEnabled, createdAt]
+      required: [id, email, name, isAdmin, isBanned, isSubscribed, tradingEnabled, createdAt]
 
     UpdateProfileBody:
       type: object

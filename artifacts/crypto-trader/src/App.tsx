@@ -12,6 +12,10 @@ import TradingPage from "@/pages/trading";
 import TradeLogsPage from "@/pages/logs-trades";
 import WebhookLogsPage from "@/pages/logs-webhooks";
 import NotFound from "@/pages/not-found";
+import AdminOverviewPage from "@/pages/admin/index";
+import AdminUsersPage from "@/pages/admin/users";
+import AdminPlansPage from "@/pages/admin/plans";
+import AdminStrategyPage from "@/pages/admin/strategy";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -37,6 +41,10 @@ function Router() {
       <Route path="/trading" component={TradingPage} />
       <Route path="/logs/trades" component={TradeLogsPage} />
       <Route path="/logs/webhooks" component={WebhookLogsPage} />
+      <Route path="/admin" component={AdminOverviewPage} />
+      <Route path="/admin/users" component={AdminUsersPage} />
+      <Route path="/admin/plans" component={AdminPlansPage} />
+      <Route path="/admin/strategy" component={AdminStrategyPage} />
       <Route component={NotFound} />
     </Switch>
   );

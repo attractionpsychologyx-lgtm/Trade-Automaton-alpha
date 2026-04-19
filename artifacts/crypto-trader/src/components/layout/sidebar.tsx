@@ -13,6 +13,7 @@ import {
   LogOut,
   TrendingUp,
   Circle,
+  Shield,
 } from "lucide-react";
 
 const navItems = [
@@ -87,9 +88,20 @@ export function Sidebar() {
 
       <div className="px-3 py-3 border-t border-border">
         <div className="px-3 py-2 mb-1">
-          <p className="text-xs font-medium text-foreground truncate">{user?.name}</p>
+          <div className="flex items-center gap-1.5">
+            <p className="text-xs font-medium text-foreground truncate">{user?.name}</p>
+            {user?.isAdmin && <Shield className="w-3 h-3 text-primary shrink-0" />}
+          </div>
           <p className="text-[11px] text-muted-foreground truncate">{user?.email}</p>
         </div>
+        {user?.isAdmin && (
+          <Link href="/admin">
+            <div className="w-full flex items-center gap-3 px-3 py-2 rounded text-sm text-primary hover:bg-primary/10 transition-colors cursor-pointer mb-0.5">
+              <Shield className="w-4 h-4" />
+              Admin Panel
+            </div>
+          </Link>
+        )}
         <button
           onClick={handleLogout}
           className="w-full flex items-center gap-3 px-3 py-2 rounded text-sm text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors cursor-pointer"

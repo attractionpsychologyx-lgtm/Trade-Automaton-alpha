@@ -8,6 +8,7 @@ import tradingRouter from "./trading";
 import webhookRouter from "./webhook";
 import logsRouter from "./logs";
 import dashboardRouter from "./dashboard";
+import adminRouter from "./admin";
 
 const router: IRouter = Router();
 
@@ -20,5 +21,6 @@ router.use(tradingRouter);
 router.use(webhookRouter);
 router.use(logsRouter);
 router.use(dashboardRouter);
+router.use(adminRouter);
 
 export default router;

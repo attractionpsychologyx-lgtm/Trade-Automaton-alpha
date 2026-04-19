@@ -1,0 +1,262 @@
+import { Router, type IRouter } from "express";
+import { eq, desc, count, and } from "drizzle-orm";
+import { db, usersTable, apiKeysTable, tradeLogsTable, webhookLogsTable, plansTable, strategySettingsTable } from "@workspace/db";
+import { requireAdmin } from "../middlewares/auth";
+
+const router: IRouter = Router();
+
+// ── Stats ────────────────────────────────────────────────────────────────────
+
+router.get("/admin/stats", requireAdmin, async (req, res): Promise<void> => {
+  const [totalUsers] = await db.select({ count: count() }).from(usersTable);
+  const [activeTraders] = await db.select({ count: count() }).from(usersTable).where(eq(usersTable.tradingEnabled, true));
+  const [subscribedUsers] = await db.select({ count: count() }).from(usersTable).where(eq(usersTable.isSubscribed, true));
+  const [totalTrades] = await db.select({ count: count() }).from(tradeLogsTable);
+  const [successfulTrades] = await db.select({ count: count() }).from(tradeLogsTable).where(eq(tradeLogsTable.status, "success"));
+  const [totalWebhooks] = await db.select({ count: count() }).from(webhookLogsTable);
+  const [connectedKeys] = await db.select({ count: count() }).from(apiKeysTable);
+
+  res.json({
+    totalUsers: Number(totalUsers.count),
+    activeTraders: Number(activeTraders.count),
+    subscribedUsers: Number(subscribedUsers.count),
+    totalTrades: Number(totalTrades.count),
+    successfulTrades: Number(successfulTrades.count),
+    totalWebhooks: Number(totalWebhooks.count),
+    connectedExchangeKeys: Number(connectedKeys.count),
+  });
+});
+
+// ── Users ────────────────────────────────────────────────────────────────────
+
+router.get("/admin/users", requireAdmin, async (req, res): Promise<void> => {
+  const users = await db
+    .select({
+      id: usersTable.id,
+      name: usersTable.name,
+      email: usersTable.email,
+      isAdmin: usersTable.isAdmin,
+      isBanned: usersTable.isBanned,
+      isSubscribed: usersTable.isSubscribed,
+      subscriptionPlan: usersTable.subscriptionPlan,
+      tradingEnabled: usersTable.tradingEnabled,
+      createdAt: usersTable.createdAt,
+    })
+    .from(usersTable)
+    .orderBy(desc(usersTable.createdAt));
+
+  res.json(users);
+});
+
+router.patch("/admin/users/:id", requireAdmin, async (req, res): Promise<void> => {
+  const userId = parseInt(req.params.id as string, 10);
+  if (isNaN(userId)) {
+    res.status(400).json({ error: "Invalid user ID" });
+    return;
+  }
+
+  const { isSubscribed, subscriptionPlan, tradingEnabled, isBanned, isAdmin } = req.body as {
+    isSubscribed?: boolean;
+    subscriptionPlan?: string | null;
+    tradingEnabled?: boolean;
+    isBanned?: boolean;
+    isAdmin?: boolean;
+  };
+
+  const updateData: Partial<typeof usersTable.$inferInsert> = {};
+  if (isSubscribed !== undefined) updateData.isSubscribed = isSubscribed;
+  if (subscriptionPlan !== undefined) updateData.subscriptionPlan = subscriptionPlan;
+  if (tradingEnabled !== undefined) updateData.tradingEnabled = tradingEnabled;
+  if (isBanned !== undefined) updateData.isBanned = isBanned;
+  if (isAdmin !== undefined) updateData.isAdmin = isAdmin;
+
+  if (Object.keys(updateData).length === 0) {
+    res.status(400).json({ error: "No fields to update" });
+    return;
+  }
+
+  const [user] = await db
+    .update(usersTable)
+    .set(updateData)
+    .where(eq(usersTable.id, userId))
+    .returning({
+      id: usersTable.id,
+      name: usersTable.name,
+      email: usersTable.email,
+      isAdmin: usersTable.isAdmin,
+      isBanned: usersTable.isBanned,
+      isSubscribed: usersTable.isSubscribed,
+      subscriptionPlan: usersTable.subscriptionPlan,
+      tradingEnabled: usersTable.tradingEnabled,
+    });
+
+  if (!user) {
+    res.status(404).json({ error: "User not found" });
+    return;
+  }
+
+  res.json(user);
+});
+
+router.delete("/admin/users/:id", requireAdmin, async (req, res): Promise<void> => {
+  const userId = parseInt(req.params.id as string, 10);
+  if (isNaN(userId)) {
+    res.status(400).json({ error: "Invalid user ID" });
+    return;
+  }
+
+  await db.delete(usersTable).where(eq(usersTable.id, userId));
+  res.json({ success: true });
+});
+
+// ── Plans ────────────────────────────────────────────────────────────────────
+
+router.get("/admin/plans", requireAdmin, async (req, res): Promise<void> => {
+  const plans = await db.select().from(plansTable).orderBy(plansTable.priceMonthly);
+  res.json(plans);
+});
+
+router.post("/admin/plans", requireAdmin, async (req, res): Promise<void> => {
+  const { name, slug, description, priceMonthly, features, maxTrades, isActive } = req.body as {
+    name: string;
+    slug: string;
+    description?: string;
+    priceMonthly: number;
+    features?: string[];
+    maxTrades?: number;
+    isActive?: boolean;
+  };
+
+  if (!name || !slug) {
+    res.status(400).json({ error: "name and slug are required" });
+    return;
+  }
+
+  const [plan] = await db
+    .insert(plansTable)
+    .values({
+      name,
+      slug,
+      description: description || null,
+      priceMonthly: priceMonthly || 0,
+      features: features || [],
+      maxTrades: maxTrades || null,
+      isActive: isActive !== undefined ? isActive : true,
+    })
+    .returning();
+
+  res.status(201).json(plan);
+});
+
+router.patch("/admin/plans/:id", requireAdmin, async (req, res): Promise<void> => {
+  const planId = parseInt(req.params.id as string, 10);
+  if (isNaN(planId)) {
+    res.status(400).json({ error: "Invalid plan ID" });
+    return;
+  }
+
+  const { name, description, priceMonthly, features, maxTrades, isActive } = req.body as {
+    name?: string;
+    description?: string;
+    priceMonthly?: number;
+    features?: string[];
+    maxTrades?: number | null;
+    isActive?: boolean;
+  };
+
+  const updateData: Partial<typeof plansTable.$inferInsert> = {};
+  if (name !== undefined) updateData.name = name;
+  if (description !== undefined) updateData.description = description;
+  if (priceMonthly !== undefined) updateData.priceMonthly = priceMonthly;
+  if (features !== undefined) updateData.features = features;
+  if (maxTrades !== undefined) updateData.maxTrades = maxTrades;
+  if (isActive !== undefined) updateData.isActive = isActive;
+
+  const [plan] = await db
+    .update(plansTable)
+    .set(updateData)
+    .where(eq(plansTable.id, planId))
+    .returning();
+
+  if (!plan) {
+    res.status(404).json({ error: "Plan not found" });
+    return;
+  }
+
+  res.json(plan);
+});
+
+router.delete("/admin/plans/:id", requireAdmin, async (req, res): Promise<void> => {
+  const planId = parseInt(req.params.id as string, 10);
+  if (isNaN(planId)) {
+    res.status(400).json({ error: "Invalid plan ID" });
+    return;
+  }
+
+  await db.delete(plansTable).where(eq(plansTable.id, planId));
+  res.json({ success: true });
+});
+
+// ── Strategy Settings ────────────────────────────────────────────────────────
+
+router.get("/admin/strategy", requireAdmin, async (req, res): Promise<void> => {
+  const [settings] = await db.select().from(strategySettingsTable).limit(1);
+  if (!settings) {
+    const [created] = await db.insert(strategySettingsTable).values({}).returning();
+    res.json(created);
+    return;
+  }
+  res.json(settings);
+});
+
+router.patch("/admin/strategy", requireAdmin, async (req, res): Promise<void> => {
+  const { strategyName, description, tradingPairs, defaultQuantity, isActive } = req.body as {
+    strategyName?: string;
+    description?: string;
+    tradingPairs?: string[];
+    defaultQuantity?: string;
+    isActive?: boolean;
+  };
+
+  const updateData: Partial<typeof strategySettingsTable.$inferInsert> = {};
+  if (strategyName !== undefined) updateData.strategyName = strategyName;
+  if (description !== undefined) updateData.description = description;
+  if (tradingPairs !== undefined) updateData.tradingPairs = tradingPairs;
+  if (defaultQuantity !== undefined) updateData.defaultQuantity = defaultQuantity;
+  if (isActive !== undefined) updateData.isActive = isActive;
+
+  const existing = await db.select().from(strategySettingsTable).limit(1);
+  let settings;
+  if (existing.length === 0) {
+    [settings] = await db.insert(strategySettingsTable).values(updateData as typeof strategySettingsTable.$inferInsert).returning();
+  } else {
+    [settings] = await db.update(strategySettingsTable).set(updateData).where(eq(strategySettingsTable.id, existing[0].id)).returning();
+  }
+
+  res.json(settings);
+});
+
+// ── Admin: promote user to admin (first-time setup or self-promotion via env) ─
+
+router.post("/admin/make-admin", async (req, res): Promise<void> => {
+  const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
+  if (!ADMIN_EMAIL) {
+    res.status(403).json({ error: "ADMIN_EMAIL env var not set" });
+    return;
+  }
+
+  const [user] = await db
+    .update(usersTable)
+    .set({ isAdmin: true })
+    .where(eq(usersTable.email, ADMIN_EMAIL.toLowerCase()))
+    .returning({ id: usersTable.id, email: usersTable.email, isAdmin: usersTable.isAdmin });
+
+  if (!user) {
+    res.status(404).json({ error: "User with ADMIN_EMAIL not found. Register first." });
+    return;
+  }
+
+  res.json({ message: "Admin promoted", user });
+});
+
+export default router;

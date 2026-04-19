@@ -7,6 +7,8 @@ export const usersTable = pgTable("users", {
   email: text("email").notNull().unique(),
   passwordHash: text("password_hash").notNull(),
   name: text("name").notNull(),
+  isAdmin: boolean("is_admin").notNull().default(false),
+  isBanned: boolean("is_banned").notNull().default(false),
   isSubscribed: boolean("is_subscribed").notNull().default(false),
   subscriptionPlan: text("subscription_plan"),
   subscriptionActivatedAt: timestamp("subscription_activated_at", { withTimezone: true }),
