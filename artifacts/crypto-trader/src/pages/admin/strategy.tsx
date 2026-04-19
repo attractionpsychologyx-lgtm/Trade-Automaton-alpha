@@ -407,7 +407,6 @@ export default function AdminStrategiesPage() {
                           secret: strategy.webhookSecret,
                           action: "buy",
                           symbol: strategy.tradingPair || "BTCUSDT",
-                          price: "{{close}}",
                           quantity: parseFloat(strategy.defaultQuantity) || 1,
                         }, null, 2)} />
                       </div>
@@ -416,11 +415,10 @@ export default function AdminStrategiesPage() {
   "secret": "${strategy.webhookSecret}",
   "action": "buy",
   "symbol": "${strategy.tradingPair || "BTCUSDT"}",
-  "price": {{close}},
   "quantity": ${parseFloat(strategy.defaultQuantity) || 1}
 }`}</pre>
                         <p className="text-[10px] text-muted-foreground mt-1.5 border-t border-border pt-1.5">
-                          Paste this into the <strong className="text-foreground">Message</strong> field when creating a TradingView alert. Change <code className="bg-muted px-0.5 rounded">action</code> to <code className="bg-muted px-0.5 rounded">"sell"</code> for sell signals.
+                          Market order — paste into the <strong className="text-foreground">Message</strong> field in TradingView. Change <code className="bg-muted px-0.5 rounded">action</code> to <code className="bg-muted px-0.5 rounded">"sell"</code> for sell signals.
                         </p>
                       </div>
                     </div>
