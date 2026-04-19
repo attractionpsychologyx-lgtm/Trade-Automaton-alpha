@@ -13,6 +13,7 @@ import DashboardPage from "@/pages/dashboard";
 import StrategyPerformancePage from "@/pages/strategy-performance";
 import ApiKeysPage from "@/pages/api-keys";
 import SubscriptionPage from "@/pages/subscription";
+import StrategiesPage from "@/pages/strategies";
 import TradingPage from "@/pages/trading";
 import TradeLogsPage from "@/pages/logs-trades";
 import WebhookLogsPage from "@/pages/logs-webhooks";
@@ -74,6 +75,7 @@ function Router() {
       <Route path="/strategies/:id/performance" component={StrategyPerformancePage} />
       <Route path="/api-keys" component={ApiKeysPage} />
       <Route path="/subscription" component={SubscriptionPage} />
+      <Route path="/strategies" component={StrategiesPage} />
       <Route path="/trading" component={TradingPage} />
       <Route path="/logs/trades" component={TradeLogsPage} />
       <Route path="/logs/webhooks" component={WebhookLogsPage} />
