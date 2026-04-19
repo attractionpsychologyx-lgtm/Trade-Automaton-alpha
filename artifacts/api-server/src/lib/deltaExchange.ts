@@ -42,18 +42,36 @@ async function tryVerify(baseUrl: string, apiKey: string, apiSecret: string): Pr
 
   if (response.ok && data.result) {
     const balances = data.result as Array<{
-      available_balance: string;
-      currency: string | { symbol: string; name?: string };
+      asset_symbol?: string;
+      available_balance?: string;
+      available_balance_inr?: string;
+      currency?: string | { symbol?: string };
     }>;
-    const usdtBalance = balances.find(b => {
-      const sym = typeof b.currency === "string" ? b.currency : b.currency?.symbol;
-      return sym === "USDT";
+
+    const usdEntry = balances.find(b => {
+      const sym = b.asset_symbol
+        ?? (typeof b.currency === "string" ? b.currency : b.currency?.symbol);
+      return sym === "USD" || sym === "USDT";
     });
-    const amount = usdtBalance ? parseFloat(usdtBalance.available_balance) : null;
+
+    if (usdEntry) {
+      const usd = parseFloat(usdEntry.available_balance ?? "0");
+      const inr = parseFloat(usdEntry.available_balance_inr ?? "0");
+      const balanceStr = inr > 0
+        ? `$${usd.toFixed(2)} (₹${inr.toFixed(2)})`
+        : `$${usd.toFixed(2)} USD`;
+      return {
+        tried: baseUrl,
+        success: true,
+        balance: balanceStr,
+        message: "API keys are valid and connected to Delta Exchange",
+      };
+    }
+
     return {
       tried: baseUrl,
       success: true,
-      balance: amount !== null ? `${amount.toFixed(2)} USDT` : "Connected",
+      balance: "Connected",
       message: "API keys are valid and connected to Delta Exchange",
     };
   }

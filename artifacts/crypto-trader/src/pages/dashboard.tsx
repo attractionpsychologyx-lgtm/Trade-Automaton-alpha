@@ -87,7 +87,7 @@ function BalanceCard() {
   return (
     <div className="bg-card border border-primary/30 bg-primary/5 rounded-lg p-4">
       <div className="flex items-center justify-between mb-3">
-        <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">USDT Balance</span>
+        <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Account Balance</span>
         <div className="flex items-center gap-1">
           {isFetching && <div className="w-3 h-3 border border-primary border-t-transparent rounded-full animate-spin" />}
           <button
@@ -113,7 +113,7 @@ function BalanceCard() {
       ) : data.balance ? (
         <div>
           <p className="text-2xl font-bold font-mono text-primary">{data.balance}</p>
-          <p className="text-xs text-muted-foreground mt-1">Available on Delta Exchange</p>
+          <p className="text-xs text-muted-foreground mt-1">Available on Delta Exchange (USD + ₹INR)</p>
         </div>
       ) : (
         <div>
