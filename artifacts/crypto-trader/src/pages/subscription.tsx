@@ -553,7 +553,7 @@ function PaymentModal({
           {/* Instructions */}
           <div className="bg-muted/30 border border-border rounded p-3 text-xs text-muted-foreground space-y-1">
             <p className="text-foreground font-medium">How to pay:</p>
-            <p>1. Transfer {priceLabel} via your selected method</p>
+            <p>1. Transfer {finalLabel} via your selected method</p>
             <p>2. Enter the transaction reference (UTR / UPI ref) below</p>
             <p>3. Submit — admin will verify and activate your plan</p>
             <p className="pt-1">
