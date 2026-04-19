@@ -15,6 +15,20 @@ function generateInvoiceNumber(): string {
   return `INV-${y}${m}${d}-${rand}`;
 }
 
+// ── Public: list enabled payment gateways (no secrets) ───────────────────────
+router.get("/payment-gateways/enabled", async (_req, res): Promise<void> => {
+  const rows = await db
+    .select({
+      name: paymentGatewaysTable.name,
+      displayName: paymentGatewaysTable.displayName,
+      category: paymentGatewaysTable.category,
+    })
+    .from(paymentGatewaysTable)
+    .where(eq(paymentGatewaysTable.enabled, true))
+    .orderBy(paymentGatewaysTable.id);
+  res.json(rows);
+});
+
 // ── User: submit offline payment ──────────────────────────────────────────────
 router.post("/billing/offline", requireAuth, async (req, res): Promise<void> => {
   const userId = (req as any).user?.id as number;

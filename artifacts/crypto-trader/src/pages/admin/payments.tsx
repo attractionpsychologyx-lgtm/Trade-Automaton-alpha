@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { adminApi, type PaymentGateway } from "@/lib/admin-fetch";
 import {
-  Wallet, Eye, EyeOff, Save, CheckCircle2, XCircle, ChevronDown, ChevronUp, Loader2
+  Wallet, Eye, EyeOff, Save, CheckCircle2, XCircle, ChevronDown, ChevronUp, Loader2, Copy
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -13,20 +13,76 @@ const CATEGORY_LABELS: Record<string, string> = {
   offline: "Offline Payments",
 };
 
-const FIELD_LABELS: Record<string, { apiKey: string; apiSecret: string; webhookSecret: string }> = {
-  razorpay:          { apiKey: "Key ID",            apiSecret: "Key Secret",       webhookSecret: "Webhook Secret" },
-  payu:              { apiKey: "Merchant Key",       apiSecret: "Merchant Salt",    webhookSecret: "Webhook Salt" },
-  cashfree:          { apiKey: "App ID",             apiSecret: "Secret Key",       webhookSecret: "Webhook Secret" },
-  instamojo:         { apiKey: "API Key",            apiSecret: "Auth Token",       webhookSecret: "Private Salt" },
-  ccavenue:          { apiKey: "Merchant ID",        apiSecret: "Working Key",      webhookSecret: "Access Code" },
-  paypal:            { apiKey: "Client ID",          apiSecret: "Client Secret",    webhookSecret: "Webhook ID" },
-  stripe:            { apiKey: "Publishable Key",    apiSecret: "Secret Key",       webhookSecret: "Webhook Secret" },
-  nowpayments:       { apiKey: "API Key",            apiSecret: "IPN Secret Key",   webhookSecret: "IPN Callback URL" },
-  coinpayments:      { apiKey: "Public Key",         apiSecret: "Private Key",      webhookSecret: "IPN Secret" },
-  coingate:          { apiKey: "API Token",          apiSecret: "–",                webhookSecret: "–" },
-  binancepay:        { apiKey: "API Key",            apiSecret: "API Secret",       webhookSecret: "Webhook Secret" },
-  coinbase_commerce: { apiKey: "API Key",            apiSecret: "–",                webhookSecret: "Webhook Shared Secret" },
+type FieldSpec = { label: string; optional?: boolean; auto?: boolean; helper?: string };
+type GatewayFields = { apiKey: FieldSpec; apiSecret: FieldSpec; webhookSecret: FieldSpec };
+
+const FIELD_LABELS: Record<string, GatewayFields> = {
+  razorpay: {
+    apiKey: { label: "Key ID" },
+    apiSecret: { label: "Key Secret" },
+    webhookSecret: { label: "Webhook Secret", optional: true },
+  },
+  payu: {
+    apiKey: { label: "Merchant Key" },
+    apiSecret: { label: "Merchant Salt" },
+    webhookSecret: { label: "Webhook Salt", optional: true },
+  },
+  cashfree: {
+    apiKey: { label: "App ID" },
+    apiSecret: { label: "Secret Key" },
+    webhookSecret: { label: "Webhook Secret", optional: true },
+  },
+  instamojo: {
+    apiKey: { label: "API Key" },
+    apiSecret: { label: "Auth Token" },
+    webhookSecret: { label: "Private Salt", optional: true },
+  },
+  ccavenue: {
+    apiKey: { label: "Merchant ID" },
+    apiSecret: { label: "Working Key" },
+    webhookSecret: { label: "Access Code" },
+  },
+  paypal: {
+    apiKey: { label: "Client ID" },
+    apiSecret: { label: "Client Secret" },
+    webhookSecret: { label: "Webhook ID", optional: true },
+  },
+  stripe: {
+    apiKey: { label: "Publishable Key" },
+    apiSecret: { label: "Secret Key" },
+    webhookSecret: { label: "Webhook Signing Secret", optional: true, helper: "Get from Stripe Dashboard → Webhooks after adding the URL below." },
+  },
+  nowpayments: {
+    apiKey: { label: "API Key", helper: "Found in NOWPayments Dashboard → Store Settings → API Keys." },
+    apiSecret: { label: "IPN Secret", optional: true, helper: "Optional — only needed if you enable IPN signature verification." },
+    webhookSecret: { label: "IPN Callback URL", auto: true, helper: "Paste this into NOWPayments → Store Settings → IPN Callback URL." },
+  },
+  coinpayments: {
+    apiKey: { label: "Public Key" },
+    apiSecret: { label: "Private Key" },
+    webhookSecret: { label: "IPN Secret", optional: true },
+  },
+  coingate: {
+    apiKey: { label: "API Token" },
+    apiSecret: { label: "—", optional: true },
+    webhookSecret: { label: "—", optional: true },
+  },
+  binancepay: {
+    apiKey: { label: "API Key" },
+    apiSecret: { label: "API Secret" },
+    webhookSecret: { label: "Webhook URL", auto: true, helper: "Add this URL in your Binance Pay merchant dashboard." },
+  },
+  coinbase_commerce: {
+    apiKey: { label: "API Key" },
+    apiSecret: { label: "—", optional: true },
+    webhookSecret: { label: "Webhook Shared Secret", optional: true },
+  },
 };
+
+function getCallbackUrl(gatewayName: string): string {
+  if (typeof window === "undefined") return "";
+  return `${window.location.origin}/api/webhooks/${gatewayName}`;
+}
 
 interface GatewayCardProps {
   gw: PaymentGateway;
@@ -60,6 +116,65 @@ function MaskedInput({ value, onChange, placeholder, label }: {
   );
 }
 
+function FieldRenderer({ spec, value, onChange, gatewayName }: {
+  spec: FieldSpec;
+  value: string;
+  onChange: (v: string) => void;
+  gatewayName: string;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  if (spec.auto) {
+    const url = getCallbackUrl(gatewayName);
+    return (
+      <div>
+        <label className="block text-xs text-muted-foreground mb-1 flex items-center gap-1">
+          {spec.label}
+          <span className="text-[10px] text-primary/70 font-normal">(auto-generated)</span>
+        </label>
+        <div className="relative">
+          <input
+            readOnly
+            value={url}
+            className="w-full px-3 py-1.5 pr-9 bg-muted/40 border border-input rounded text-xs text-foreground font-mono select-all focus:outline-none"
+            onFocus={e => e.currentTarget.select()}
+          />
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(url);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1500);
+              } catch {}
+            }}
+            className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-primary"
+            title="Copy"
+          >
+            {copied ? <CheckCircle2 className="w-3 h-3 text-green-400" /> : <Copy className="w-3 h-3" />}
+          </button>
+        </div>
+        {spec.helper && (
+          <p className="text-[10px] text-muted-foreground/70 mt-1">{spec.helper}</p>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <label className="block text-xs text-muted-foreground mb-1 flex items-center gap-1">
+        {spec.label}
+        {spec.optional && <span className="text-[10px] text-muted-foreground/60 font-normal">(optional)</span>}
+      </label>
+      <MaskedInput label="" value={value} onChange={onChange} />
+      {spec.helper && (
+        <p className="text-[10px] text-muted-foreground/70 mt-1">{spec.helper}</p>
+      )}
+    </div>
+  );
+}
+
 function GatewayCard({ gw, onUpdate }: GatewayCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [enabled, setEnabled] = useState(gw.enabled);
@@ -69,9 +184,13 @@ function GatewayCard({ gw, onUpdate }: GatewayCardProps) {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
 
-  const labels = FIELD_LABELS[gw.name] ?? {
-    apiKey: "API Key", apiSecret: "API Secret", webhookSecret: "Webhook Secret",
+  const labels: GatewayFields = FIELD_LABELS[gw.name] ?? {
+    apiKey: { label: "API Key" },
+    apiSecret: { label: "API Secret", optional: true },
+    webhookSecret: { label: "Webhook Secret", optional: true },
   };
+
+  const isFieldVisible = (spec: FieldSpec) => spec.label !== "—" && spec.label !== "–";
 
   const handleToggle = async () => {
     const next = !enabled;
@@ -165,14 +284,14 @@ function GatewayCard({ gw, onUpdate }: GatewayCardProps) {
           </div>
         ) : (
           <form onSubmit={handleSave} className="px-4 pb-4 border-t border-border/50 pt-3 space-y-3">
-            {labels.apiKey !== "–" && (
-              <MaskedInput label={labels.apiKey} value={apiKey} onChange={setApiKey} />
+            {isFieldVisible(labels.apiKey) && (
+              <FieldRenderer spec={labels.apiKey} value={apiKey} onChange={setApiKey} gatewayName={gw.name} />
             )}
-            {labels.apiSecret !== "–" && (
-              <MaskedInput label={labels.apiSecret} value={apiSecret} onChange={setApiSecret} />
+            {isFieldVisible(labels.apiSecret) && (
+              <FieldRenderer spec={labels.apiSecret} value={apiSecret} onChange={setApiSecret} gatewayName={gw.name} />
             )}
-            {labels.webhookSecret !== "–" && (
-              <MaskedInput label={labels.webhookSecret} value={webhookSecret} onChange={setWebhookSecret} />
+            {isFieldVisible(labels.webhookSecret) && (
+              <FieldRenderer spec={labels.webhookSecret} value={webhookSecret} onChange={setWebhookSecret} gatewayName={gw.name} />
             )}
             <div className="flex items-center gap-2 pt-1">
               <button

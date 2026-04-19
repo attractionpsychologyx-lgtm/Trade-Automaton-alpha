@@ -15,11 +15,17 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Link } from "wouter";
 
-const GATEWAYS = [
+const OFFLINE_SUBTYPES = [
   { value: "bank_transfer", label: "Bank Transfer (NEFT/RTGS/IMPS)" },
   { value: "upi", label: "UPI" },
   { value: "cash", label: "Cash / In-Person" },
 ];
+
+interface EnabledGateway {
+  name: string;
+  displayName: string;
+  category: string;
+}
 
 interface ApiPlan {
   id: number;
@@ -355,6 +361,22 @@ function PaymentModal({
   const [gateway, setGateway] = useState("bank_transfer");
   const [transactionId, setTransactionId] = useState("");
   const [proofNotes, setProofNotes] = useState("");
+
+  const { data: enabledGateways = [], isLoading: gwLoading } = useQuery<EnabledGateway[]>({
+    queryKey: ["enabled-gateways"],
+    queryFn: async () => {
+      const res = await fetch("/api/payment-gateways/enabled", { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load payment options");
+      return res.json() as Promise<EnabledGateway[]>;
+    },
+    staleTime: 60_000,
+  });
+
+  const offlineEnabled = enabledGateways.some(g => g.name === "offline_payment");
+  const onlineGateways = enabledGateways.filter(g => g.name !== "offline_payment");
+
+  const selectedIsOnline = onlineGateways.some(g => g.name === gateway);
+  const selectedOnlineGateway = onlineGateways.find(g => g.name === gateway);
   const [couponInput, setCouponInput] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState<{
     code: string;
@@ -539,37 +561,105 @@ function PaymentModal({
           {/* Payment method */}
           <div>
             <label className="text-xs text-muted-foreground block mb-1.5">Payment Method</label>
-            <select
-              value={gateway}
-              onChange={e => setGateway(e.target.value)}
-              className="w-full text-sm bg-background border border-input rounded px-3 py-2 text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-            >
-              {GATEWAYS.map(g => (
-                <option key={g.value} value={g.value}>{g.label}</option>
-              ))}
-            </select>
+            {gwLoading ? (
+              <div className="flex items-center gap-2 text-xs text-muted-foreground py-2">
+                <Loader2 className="w-3 h-3 animate-spin" /> Loading payment options…
+              </div>
+            ) : enabledGateways.length === 0 ? (
+              <div className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded p-2.5">
+                No payment methods are currently enabled. Please <Link href="/contact" className="underline">contact support</Link>.
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {/* Online gateways */}
+                {onlineGateways.map(g => (
+                  <button
+                    key={g.name}
+                    type="button"
+                    onClick={() => setGateway(g.name)}
+                    className={cn(
+                      "w-full text-left flex items-center justify-between gap-2 px-3 py-2 rounded border transition-colors",
+                      gateway === g.name
+                        ? "border-primary bg-primary/10"
+                        : "border-input bg-background hover:border-primary/40"
+                    )}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className={cn(
+                        "w-3 h-3 rounded-full border-2 shrink-0",
+                        gateway === g.name ? "border-primary bg-primary" : "border-muted-foreground/40"
+                      )} />
+                      <span className="text-sm font-medium text-foreground truncate">{g.displayName}</span>
+                      <span className="text-[10px] uppercase tracking-wider text-muted-foreground/60 shrink-0">
+                        {g.category === "crypto" ? "Crypto" : g.category === "india" ? "India" : "Online"}
+                      </span>
+                    </div>
+                  </button>
+                ))}
+
+                {/* Offline subtypes */}
+                {offlineEnabled && OFFLINE_SUBTYPES.map(g => (
+                  <button
+                    key={g.value}
+                    type="button"
+                    onClick={() => setGateway(g.value)}
+                    className={cn(
+                      "w-full text-left flex items-center justify-between gap-2 px-3 py-2 rounded border transition-colors",
+                      gateway === g.value
+                        ? "border-primary bg-primary/10"
+                        : "border-input bg-background hover:border-primary/40"
+                    )}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className={cn(
+                        "w-3 h-3 rounded-full border-2 shrink-0",
+                        gateway === g.value ? "border-primary bg-primary" : "border-muted-foreground/40"
+                      )} />
+                      <span className="text-sm font-medium text-foreground truncate">{g.label}</span>
+                      <span className="text-[10px] uppercase tracking-wider text-muted-foreground/60 shrink-0">
+                        Offline
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Instructions */}
-          <div className="bg-muted/30 border border-border rounded p-3 text-xs text-muted-foreground space-y-1">
-            <p className="text-foreground font-medium">How to pay:</p>
-            <p>1. Transfer {finalLabel} via your selected method</p>
-            <p>2. Enter the transaction reference (UTR / UPI ref) below</p>
-            <p>3. Submit — admin will verify and activate your plan</p>
-            <p className="pt-1">
-              Need bank/UPI details? <Link href="/contact" className="text-primary hover:underline">Contact us</Link>
-            </p>
-          </div>
+          {selectedIsOnline ? (
+            <div className="bg-blue-500/5 border border-blue-500/20 rounded p-3 text-xs text-muted-foreground space-y-1">
+              <p className="text-foreground font-medium">Paying with {selectedOnlineGateway?.displayName}</p>
+              <p>
+                Online checkout for this gateway is being finalized. For now, please complete the transfer
+                manually using <strong className="text-foreground">{selectedOnlineGateway?.displayName}</strong> and enter the
+                transaction reference below — admin will verify and activate your plan.
+              </p>
+              <p className="pt-1">
+                Need help? <Link href="/contact" className="text-primary hover:underline">Contact us</Link>
+              </p>
+            </div>
+          ) : (
+            <div className="bg-muted/30 border border-border rounded p-3 text-xs text-muted-foreground space-y-1">
+              <p className="text-foreground font-medium">How to pay:</p>
+              <p>1. Transfer {finalLabel} via your selected method</p>
+              <p>2. Enter the transaction reference (UTR / UPI ref) below</p>
+              <p>3. Submit — admin will verify and activate your plan</p>
+              <p className="pt-1">
+                Need bank/UPI details? <Link href="/contact" className="text-primary hover:underline">Contact us</Link>
+              </p>
+            </div>
+          )}
 
           {/* Transaction ID */}
           <div>
             <label className="text-xs text-muted-foreground block mb-1.5">
-              Transaction / UTR Reference
+              {selectedIsOnline ? "Transaction Hash / Reference" : "Transaction / UTR Reference"}
             </label>
             <input
               value={transactionId}
               onChange={e => setTransactionId(e.target.value)}
-              placeholder="e.g. UTR123456789 or UPI ref"
+              placeholder={selectedIsOnline ? "Tx hash or payment ID" : "e.g. UTR123456789 or UPI ref"}
               className="w-full text-sm bg-background border border-input rounded px-3 py-2 text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
             />
           </div>
