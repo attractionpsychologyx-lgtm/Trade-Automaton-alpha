@@ -20,7 +20,7 @@ const sections = [
   },
   {
     title: "5. Subscription Plans and Payments",
-    content: `Access to premium features requires a paid subscription. Subscription fees are charged as per the selected plan. Payments are processed through our supported payment gateways. Offline payments are subject to manual verification by our team. Subscriptions do not auto-renew; you must manually renew before expiry. Refunds are not provided for partially used subscription periods except in cases of platform failure attributable solely to ALPHARAPID.`,
+    content: `Access to premium features requires a paid subscription. Subscription fees are charged as per the selected plan. Payments are processed through our supported payment gateways and verified by our team. Subscriptions do not auto-renew; you must manually renew before expiry. Refunds are not provided for partially used subscription periods except in cases of platform failure attributable solely to ALPHARAPID.`,
   },
   {
     title: "6. Risk Disclaimer",

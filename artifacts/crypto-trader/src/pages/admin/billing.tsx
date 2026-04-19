@@ -252,7 +252,7 @@ export default function AdminBillingPage() {
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-xl font-bold text-foreground">Billing & Invoices</h1>
-            <p className="text-sm text-muted-foreground mt-0.5">Manage payments and approve offline transactions</p>
+            <p className="text-sm text-muted-foreground mt-0.5">Manage payments and approve transactions</p>
           </div>
           {pendingCount > 0 && (
             <span className="text-xs px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30 font-medium">

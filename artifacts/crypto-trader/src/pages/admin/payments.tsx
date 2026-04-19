@@ -10,7 +10,6 @@ const CATEGORY_LABELS: Record<string, string> = {
   india: "India — Fiat Gateways",
   international: "International — Fiat Gateways",
   crypto: "Crypto Payment Gateways",
-  offline: "Offline Payments",
 };
 
 type FieldSpec = { label: string; optional?: boolean; auto?: boolean; helper?: string };
@@ -347,7 +346,7 @@ export default function AdminPaymentsPage() {
     setGateways(prev => prev.map(g => g.name === updated.name ? updated : g));
   };
 
-  const categories = ["offline", "india", "international", "crypto"];
+  const categories = ["india", "international", "crypto"];
   const byCategory = (cat: string) => gateways.filter(g => g.category === cat);
   const enabledCount = gateways.filter(g => g.enabled).length;
 

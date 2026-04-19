@@ -106,7 +106,7 @@ const FAQS = [
   },
   {
     q: "What payment methods are accepted?",
-    a: "We accept multiple payment methods including UPI, bank transfer (NEFT/RTGS/IMPS), cash, Razorpay, PayU, Stripe, PayPal, and multiple crypto payment gateways. Offline payments are manually verified by our team.",
+    a: "We accept multiple payment methods including Razorpay, PayU, Stripe, PayPal, and multiple crypto payment gateways like NOWPayments and Binance Pay. All payments are securely processed and verified by our team.",
   },
   {
     q: "What happens when my subscription expires?",
@@ -264,7 +264,7 @@ export default function HomePage() {
           <div className="text-center mb-12">
             <p className="text-xs font-semibold text-primary uppercase tracking-widest mb-3">Pricing</p>
             <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">Simple, transparent plans</h2>
-            <p className="text-muted-foreground">No hidden fees. Cancel anytime. Offline payment available.</p>
+            <p className="text-muted-foreground">No hidden fees. Cancel anytime. Multiple payment options.</p>
             {/* Currency toggle */}
             <div className="inline-flex items-center gap-1 mt-6 bg-background border border-border rounded-lg p-1">
               <button
@@ -344,7 +344,7 @@ export default function HomePage() {
             </div>
           )}
           <p className="text-center text-xs text-muted-foreground mt-6">
-            Prefer to pay offline?{" "}
+            Need help choosing a plan?{" "}
             <Link href="/how-to-connect" className="text-primary hover:underline">Learn how →</Link>
           </p>
         </div>
@@ -413,7 +413,7 @@ export default function HomePage() {
               See How It Works
             </Link>
           </div>
-          <p className="text-xs text-muted-foreground mt-6">No credit card required · Cancel anytime · Offline payment accepted</p>
+          <p className="text-xs text-muted-foreground mt-6">No credit card required · Cancel anytime · Multiple payment options</p>
         </div>
       </section>
     </PublicLayout>

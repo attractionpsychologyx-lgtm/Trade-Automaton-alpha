@@ -46,16 +46,6 @@ router.post("/billing/offline", requireAuth, async (req, res): Promise<void> => 
     return;
   }
 
-  const [offlineSetting] = await db
-    .select({ enabled: paymentGatewaysTable.enabled })
-    .from(paymentGatewaysTable)
-    .where(eq(paymentGatewaysTable.name, "offline_payment"));
-
-  if (offlineSetting && !offlineSetting.enabled) {
-    res.status(403).json({ error: "Offline payment is currently disabled by the admin" });
-    return;
-  }
-
   const [plan] = await db.select().from(plansTable).where(eq(plansTable.id, planId));
   if (!plan) {
     res.status(404).json({ error: "Plan not found" });

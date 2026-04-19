@@ -11,15 +11,9 @@ import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { AppLayout } from "@/components/layout/app-layout";
 import { Check, Clock, TrendingUp, IndianRupee, DollarSign, AlertTriangle, Lock, X, CreditCard, Tag, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Link } from "wouter";
-
-const OFFLINE_SUBTYPES = [
-  { value: "bank_transfer", label: "Bank Transfer (NEFT/RTGS/IMPS)" },
-  { value: "upi", label: "UPI" },
-  { value: "cash", label: "Cash / In-Person" },
-];
 
 interface EnabledGateway {
   name: string;
@@ -358,7 +352,7 @@ function PaymentModal({
 }) {
   const queryClient = useQueryClient();
   const [currency, setCurrency] = useState<"inr" | "usd">(defaultCurrency);
-  const [gateway, setGateway] = useState("bank_transfer");
+  const [gateway, setGateway] = useState("");
   const [transactionId, setTransactionId] = useState("");
   const [proofNotes, setProofNotes] = useState("");
 
@@ -372,11 +366,15 @@ function PaymentModal({
     staleTime: 60_000,
   });
 
-  const offlineEnabled = enabledGateways.some(g => g.name === "offline_payment");
-  const onlineGateways = enabledGateways.filter(g => g.name !== "offline_payment");
+  const onlineGateways = enabledGateways;
+  const selectedGateway = onlineGateways.find(g => g.name === gateway);
 
-  const selectedIsOnline = onlineGateways.some(g => g.name === gateway);
-  const selectedOnlineGateway = onlineGateways.find(g => g.name === gateway);
+  // Auto-select first gateway when list loads
+  useEffect(() => {
+    if (onlineGateways.length > 0 && !gateway) {
+      setGateway(onlineGateways[0].name);
+    }
+  }, [onlineGateways, gateway]);
   const [couponInput, setCouponInput] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState<{
     code: string;
@@ -571,7 +569,6 @@ function PaymentModal({
               </div>
             ) : (
               <div className="space-y-1.5">
-                {/* Online gateways */}
                 {onlineGateways.map(g => (
                   <button
                     key={g.name}
@@ -596,57 +593,20 @@ function PaymentModal({
                     </div>
                   </button>
                 ))}
-
-                {/* Offline subtypes */}
-                {offlineEnabled && OFFLINE_SUBTYPES.map(g => (
-                  <button
-                    key={g.value}
-                    type="button"
-                    onClick={() => setGateway(g.value)}
-                    className={cn(
-                      "w-full text-left flex items-center justify-between gap-2 px-3 py-2 rounded border transition-colors",
-                      gateway === g.value
-                        ? "border-primary bg-primary/10"
-                        : "border-input bg-background hover:border-primary/40"
-                    )}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className={cn(
-                        "w-3 h-3 rounded-full border-2 shrink-0",
-                        gateway === g.value ? "border-primary bg-primary" : "border-muted-foreground/40"
-                      )} />
-                      <span className="text-sm font-medium text-foreground truncate">{g.label}</span>
-                      <span className="text-[10px] uppercase tracking-wider text-muted-foreground/60 shrink-0">
-                        Offline
-                      </span>
-                    </div>
-                  </button>
-                ))}
               </div>
             )}
           </div>
 
           {/* Instructions */}
-          {selectedIsOnline ? (
+          {selectedGateway && (
             <div className="bg-blue-500/5 border border-blue-500/20 rounded p-3 text-xs text-muted-foreground space-y-1">
-              <p className="text-foreground font-medium">Paying with {selectedOnlineGateway?.displayName}</p>
+              <p className="text-foreground font-medium">Paying with {selectedGateway.displayName}</p>
               <p>
-                Online checkout for this gateway is being finalized. For now, please complete the transfer
-                manually using <strong className="text-foreground">{selectedOnlineGateway?.displayName}</strong> and enter the
-                transaction reference below — admin will verify and activate your plan.
+                Complete the {finalLabel} transfer using <strong className="text-foreground">{selectedGateway.displayName}</strong>,
+                then enter the transaction reference below — admin will verify and activate your plan.
               </p>
               <p className="pt-1">
                 Need help? <Link href="/contact" className="text-primary hover:underline">Contact us</Link>
-              </p>
-            </div>
-          ) : (
-            <div className="bg-muted/30 border border-border rounded p-3 text-xs text-muted-foreground space-y-1">
-              <p className="text-foreground font-medium">How to pay:</p>
-              <p>1. Transfer {finalLabel} via your selected method</p>
-              <p>2. Enter the transaction reference (UTR / UPI ref) below</p>
-              <p>3. Submit — admin will verify and activate your plan</p>
-              <p className="pt-1">
-                Need bank/UPI details? <Link href="/contact" className="text-primary hover:underline">Contact us</Link>
               </p>
             </div>
           )}
@@ -654,12 +614,12 @@ function PaymentModal({
           {/* Transaction ID */}
           <div>
             <label className="text-xs text-muted-foreground block mb-1.5">
-              {selectedIsOnline ? "Transaction Hash / Reference" : "Transaction / UTR Reference"}
+              Transaction Hash / Reference
             </label>
             <input
               value={transactionId}
               onChange={e => setTransactionId(e.target.value)}
-              placeholder={selectedIsOnline ? "Tx hash or payment ID" : "e.g. UTR123456789 or UPI ref"}
+              placeholder="Tx hash, payment ID, or reference"
               className="w-full text-sm bg-background border border-input rounded px-3 py-2 text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
             />
           </div>
