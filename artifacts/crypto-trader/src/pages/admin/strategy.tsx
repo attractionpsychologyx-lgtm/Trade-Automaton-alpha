@@ -514,20 +514,20 @@ export default function AdminStrategiesPage() {
                         <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">TradingView Alert Message</span>
                         <CopyButton text={JSON.stringify({
                           secret: strategy.webhookSecret,
-                          action: "buy",
-                          symbol: strategy.tradingPair || "BTCUSDT",
+                          action: "{{strategy.order.action}}",
+                          symbol: "{{ticker}}",
                           quantity: parseFloat(strategy.defaultQuantity) || 1,
                         }, null, 2)} />
                       </div>
                       <div className="bg-background border border-input rounded px-2.5 py-2">
                         <pre className="text-[11px] font-mono text-foreground leading-relaxed whitespace-pre">{`{
   "secret": "${strategy.webhookSecret}",
-  "action": "buy",
-  "symbol": "${strategy.tradingPair || "BTCUSDT"}",
+  "action": "{{strategy.order.action}}",
+  "symbol": "{{ticker}}",
   "quantity": ${parseFloat(strategy.defaultQuantity) || 1}
 }`}</pre>
                         <p className="text-[10px] text-muted-foreground mt-1.5 border-t border-border pt-1.5">
-                          Market order — paste into the <strong className="text-foreground">Message</strong> field in TradingView. Change <code className="bg-muted px-0.5 rounded">action</code> to <code className="bg-muted px-0.5 rounded">"sell"</code> for sell signals.
+                          Paste into the <strong className="text-foreground">Message</strong> field of a single TradingView alert. <code className="bg-muted px-0.5 rounded">{"{{strategy.order.action}}"}</code> is filled in by your Pine strategy with <code className="bg-muted px-0.5 rounded">buy</code> or <code className="bg-muted px-0.5 rounded">sell</code> automatically — one alert handles both directions.
                         </p>
                       </div>
                     </div>
