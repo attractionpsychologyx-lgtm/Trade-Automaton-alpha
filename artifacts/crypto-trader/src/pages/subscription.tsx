@@ -271,117 +271,33 @@ export default function SubscriptionPage() {
         )}
 
         <div className="mb-4">
-          <h2 className="text-base font-semibold text-foreground mb-1">Available Strategies</h2>
+          <h2 className="text-base font-semibold text-foreground mb-1">Trading Strategy</h2>
           <p className="text-xs text-muted-foreground">
             {isSubscribed
-              ? "Subscribe to strategies to receive automated trades when signals fire"
-              : "Subscribe to a plan above to unlock access to strategies"}
+              ? "Review the strategy's performance and pick which connected account should run it"
+              : "Subscribe to a plan above to unlock the trading strategy"}
           </p>
         </div>
 
         {!isSubscribed && (
           <div className="bg-amber-500/5 border border-amber-500/20 rounded-lg p-4 mb-4 flex items-center gap-3">
             <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-            <p className="text-xs text-amber-300">You need an active subscription to subscribe to strategies.</p>
+            <p className="text-xs text-amber-300">You need an active subscription to run the strategy.</p>
           </div>
         )}
 
         {strategies.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {strategies.map(strategy => (
-              <div
-                key={strategy.id}
-                className={cn(
-                  "bg-card border rounded-lg p-4 flex flex-col gap-3",
-                  strategy.isSubscribed ? "border-primary/30" : "border-border",
-                  !isSubscribed && "opacity-60"
-                )}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-sm font-semibold text-foreground">{strategy.name}</span>
-                      {strategy.isSubscribed && (
-                        <span className="text-[10px] font-medium text-primary bg-primary/10 px-1.5 py-0.5 rounded">
-                          Active
-                        </span>
-                      )}
-                    </div>
-                    {strategy.description && (
-                      <p className="text-xs text-muted-foreground mt-0.5">{strategy.description}</p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
-                  {strategy.tradingPair && (
-                    <span className="flex items-center gap-1">
-                      <TrendingUp className="w-3 h-3" />
-                      {strategy.tradingPair}
-                    </span>
-                  )}
-                  {strategy.timeframe && (
-                    <span className="flex items-center gap-1">
-                      <Clock className="w-3 h-3" />
-                      {strategy.timeframe}
-                    </span>
-                  )}
-                </div>
-
-                {(strategy as unknown as StrategyWithAccounts).subscribedAccounts?.length > 0 && (
-                  <div className="border-t border-border/50 pt-2 space-y-1.5">
-                    <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                      Active on {(strategy as unknown as StrategyWithAccounts).subscribedAccounts.length} account
-                      {(strategy as unknown as StrategyWithAccounts).subscribedAccounts.length > 1 ? "s" : ""}
-                    </p>
-                    {(strategy as unknown as StrategyWithAccounts).subscribedAccounts.map(acc => (
-                      <div key={acc.apiKeyId} className="flex items-center justify-between gap-2 bg-muted/40 rounded px-2 py-1.5">
-                        <div className="min-w-0 flex items-center gap-2">
-                          <KeyRound className="w-3 h-3 text-primary shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-xs font-medium text-foreground truncate">
-                              {acc.label || `Account ${acc.apiKeyId}`}
-                            </p>
-                            <p className="text-[10px] font-mono text-muted-foreground truncate">{acc.maskedApiKey}</p>
-                          </div>
-                        </div>
-                        <button
-                          onClick={() => handleUnsubscribeAccount(strategy.id, acc.apiKeyId)}
-                          disabled={unsubscribeFromStrategy.isPending}
-                          title="Stop trading this strategy on this account"
-                          className="text-[10px] text-destructive border border-destructive/20 px-2 py-0.5 rounded hover:bg-destructive/10 transition-colors disabled:opacity-50 shrink-0"
-                        >
-                          Stop
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <button
-                  onClick={() => isSubscribed ? handleSubscribeStrategy({ id: strategy.id, name: strategy.name }) : undefined}
-                  disabled={!isSubscribed}
-                  className={cn(
-                    "w-full py-1.5 text-xs rounded transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5",
-                    isSubscribed
-                      ? "bg-primary text-primary-foreground hover:opacity-90"
-                      : "bg-muted text-muted-foreground cursor-not-allowed"
-                  )}
-                >
-                  {!isSubscribed && <Lock className="w-3 h-3" />}
-                  {!isSubscribed
-                    ? "Plan required"
-                    : (strategy as unknown as StrategyWithAccounts).subscribedAccounts?.length > 0
-                      ? <><Plus className="w-3 h-3" />Add another account</>
-                      : "Subscribe an account"}
-                </button>
-              </div>
-            ))}
-          </div>
+          <StrategyShowcase
+            strategy={strategies[0] as unknown as StrategyWithAccounts}
+            planActive={isSubscribed}
+            onSubscribe={() => handleSubscribeStrategy({ id: strategies[0].id, name: strategies[0].name })}
+            onStopAccount={(apiKeyId) => handleUnsubscribeAccount(strategies[0].id, apiKeyId)}
+            unsubscribePending={unsubscribeFromStrategy.isPending}
+          />
         ) : (
           <div className="border border-dashed border-border rounded-lg p-6 text-center">
             <TrendingUp className="w-6 h-6 text-muted-foreground mx-auto mb-2" />
-            <p className="text-sm text-muted-foreground">No strategies available yet.</p>
+            <p className="text-sm text-muted-foreground">No strategy available yet.</p>
           </div>
         )}
       </div>
@@ -410,6 +326,172 @@ export default function SubscriptionPage() {
         />
       )}
     </AppLayout>
+  );
+}
+
+interface StrategyPerformanceResponse {
+  totalTrades: number;
+  closedTrades?: number;
+  openTrades?: number;
+  winningTrades?: number;
+  losingTrades?: number;
+  winRate: number;
+  totalPnl: number;
+  averagePnl?: number;
+  overridden?: boolean;
+}
+
+function StrategyShowcase({
+  strategy,
+  planActive,
+  onSubscribe,
+  onStopAccount,
+  unsubscribePending,
+}: {
+  strategy: StrategyWithAccounts;
+  planActive: boolean;
+  onSubscribe: () => void;
+  onStopAccount: (apiKeyId: number) => void;
+  unsubscribePending: boolean;
+}) {
+  const { data: perf, isLoading: perfLoading } = useQuery<StrategyPerformanceResponse>({
+    queryKey: ["strategy-performance", strategy.id],
+    queryFn: async () => {
+      const res = await fetch(`/api/strategy-performance/${strategy.id}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load strategy performance");
+      return res.json() as Promise<StrategyPerformanceResponse>;
+    },
+  });
+
+  const accounts = strategy.subscribedAccounts ?? [];
+  const isActive = accounts.length > 0;
+
+  const fmtMoney = (n: number) => {
+    const sign = n >= 0 ? "+" : "-";
+    return `${sign}$${Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  };
+  const fmtPct = (n: number) => `${n.toFixed(1)}%`;
+
+  return (
+    <div className={cn(
+      "bg-card border rounded-lg overflow-hidden",
+      isActive ? "border-primary/30" : "border-border",
+      !planActive && "opacity-60",
+    )}>
+      <div className="p-5 border-b border-border">
+        <div className="flex items-start justify-between gap-3 mb-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="text-base font-semibold text-foreground">{strategy.name}</h3>
+              {isActive && (
+                <span className="text-[10px] font-medium text-primary bg-primary/10 px-1.5 py-0.5 rounded">
+                  Active
+                </span>
+              )}
+            </div>
+            {strategy.description && (
+              <p className="text-xs text-muted-foreground mt-1">{strategy.description}</p>
+            )}
+          </div>
+        </div>
+        <div className="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
+          {strategy.tradingPair && (
+            <span className="flex items-center gap-1"><TrendingUp className="w-3 h-3" />{strategy.tradingPair}</span>
+          )}
+          {strategy.timeframe && (
+            <span className="flex items-center gap-1"><Clock className="w-3 h-3" />{strategy.timeframe}</span>
+          )}
+        </div>
+      </div>
+
+      <div className="p-5 border-b border-border">
+        <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-3">Performance</p>
+        {perfLoading ? (
+          <div className="flex items-center justify-center py-6">
+            <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+          </div>
+        ) : perf ? (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <PerfStat label="Total P&L" value={fmtMoney(perf.totalPnl)} positive={perf.totalPnl >= 0} />
+            <PerfStat label="Win Rate" value={fmtPct(perf.winRate)} />
+            <PerfStat label="Total Trades" value={String(perf.totalTrades)} />
+            <PerfStat label="Avg Trade" value={perf.averagePnl != null ? fmtMoney(perf.averagePnl) : "—"} positive={(perf.averagePnl ?? 0) >= 0} />
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">No performance data yet.</p>
+        )}
+      </div>
+
+      {accounts.length > 0 && (
+        <div className="p-5 border-b border-border">
+          <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-3">
+            Running on {accounts.length} {accounts.length === 1 ? "account" : "accounts"}
+          </p>
+          <div className="space-y-2">
+            {accounts.map(acc => (
+              <div key={acc.apiKeyId} className="flex items-center justify-between gap-2 bg-muted/40 rounded px-3 py-2">
+                <div className="min-w-0 flex items-center gap-2">
+                  <KeyRound className="w-3.5 h-3.5 text-primary shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-foreground truncate">
+                      {acc.label || `Account ${acc.apiKeyId}`}
+                    </p>
+                    <p className="text-[11px] font-mono text-muted-foreground truncate">
+                      {acc.maskedApiKey} · {acc.exchange}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => onStopAccount(acc.apiKeyId)}
+                  disabled={unsubscribePending}
+                  title="Stop trading this strategy on this account"
+                  className="text-[11px] text-destructive border border-destructive/20 px-2.5 py-1 rounded hover:bg-destructive/10 transition-colors disabled:opacity-50 shrink-0"
+                >
+                  Stop
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="p-5">
+        <button
+          onClick={planActive ? onSubscribe : undefined}
+          disabled={!planActive}
+          className={cn(
+            "w-full py-2.5 text-sm rounded transition-colors disabled:opacity-50 flex items-center justify-center gap-2 font-medium",
+            planActive
+              ? "bg-primary text-primary-foreground hover:opacity-90"
+              : "bg-muted text-muted-foreground cursor-not-allowed",
+          )}
+        >
+          {!planActive && <Lock className="w-4 h-4" />}
+          {!planActive
+            ? "Plan required"
+            : isActive
+              ? <><Plus className="w-4 h-4" />Add another account</>
+              : "Subscribe an account"}
+        </button>
+        {planActive && !isActive && (
+          <p className="text-[11px] text-muted-foreground text-center mt-2">
+            Pick which connected exchange account should run this strategy.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PerfStat({ label, value, positive }: { label: string; value: string; positive?: boolean }) {
+  return (
+    <div className="bg-muted/30 rounded p-3">
+      <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1">{label}</p>
+      <p className={cn(
+        "text-base font-semibold",
+        positive === undefined ? "text-foreground" : positive ? "text-emerald-400" : "text-destructive",
+      )}>{value}</p>
+    </div>
   );
 }
 
