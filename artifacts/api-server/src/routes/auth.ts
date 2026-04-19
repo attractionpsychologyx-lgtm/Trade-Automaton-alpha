@@ -6,8 +6,58 @@ import { LoginUserBody } from "@workspace/api-zod";
 
 const router: IRouter = Router();
 
-router.post("/auth/register", (_req, res): void => {
-  res.status(403).json({ error: "Registration disabled", message: "New accounts are created by the platform administrator only." });
+router.post("/auth/register", async (req, res): Promise<void> => {
+  const { name, email, password } = req.body as { name?: string; email?: string; password?: string };
+
+  if (!name || !email || !password) {
+    res.status(400).json({ error: "Missing fields", message: "Name, email and password are required" });
+    return;
+  }
+
+  if (password.length < 8) {
+    res.status(400).json({ error: "Weak password", message: "Password must be at least 8 characters" });
+    return;
+  }
+
+  const existing = await db.select({ id: usersTable.id }).from(usersTable).where(eq(usersTable.email, email.toLowerCase())).limit(1);
+  if (existing.length > 0) {
+    res.status(409).json({ error: "Already registered", message: "An account with this email already exists" });
+    return;
+  }
+
+  const passwordHash = await bcrypt.hash(password, 10);
+
+  const [user] = await db
+    .insert(usersTable)
+    .values({
+      name: name.trim(),
+      email: email.toLowerCase().trim(),
+      passwordHash,
+      isAdmin: false,
+      isBanned: false,
+      isSubscribed: false,
+      tradingEnabled: false,
+    })
+    .returning();
+
+  req.session.userId = user.id;
+
+  await new Promise<void>((resolve, reject) => {
+    req.session.save((err) => { if (err) reject(err); else resolve(); });
+  });
+
+  res.status(201).json({
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      isSubscribed: user.isSubscribed,
+      tradingEnabled: user.tradingEnabled,
+      selectedAlgorithm: user.selectedAlgorithm,
+      createdAt: user.createdAt,
+    },
+    message: "Account created successfully",
+  });
 });
 
 router.post("/auth/login", async (req, res): Promise<void> => {
