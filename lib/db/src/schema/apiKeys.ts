@@ -1,18 +1,33 @@
-import { pgTable, text, serial, timestamp, integer } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, integer, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { usersTable } from "./users";
 
-export const apiKeysTable = pgTable("api_keys", {
-  id: serial("id").primaryKey(),
-  userId: integer("user_id").notNull().references(() => usersTable.id, { onDelete: "cascade" }),
-  exchange: text("exchange").notNull().default("delta_exchange"),
-  encryptedApiKey: text("encrypted_api_key").notNull(),
-  encryptedApiSecret: text("encrypted_api_secret").notNull(),
-  maskedApiKey: text("masked_api_key").notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
-});
+/**
+ * Connected exchange accounts.
+ *
+ * One user may connect up to MAX_API_KEYS_PER_USER (3) exchange accounts
+ * (e.g. Binance + Bybit + Delta, or three sub-accounts on the same exchange).
+ * The webhook fans trades out across every connected key for the user, so
+ * signals are mirrored across all connected accounts.
+ *
+ * The `MAX_API_KEYS_PER_USER` limit is enforced in `routes/apiKeys.ts`.
+ */
+export const apiKeysTable = pgTable(
+  "api_keys",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+    label: text("label"), // optional human-friendly nickname (e.g. "Main Bybit")
+    exchange: text("exchange").notNull().default("delta_exchange"),
+    encryptedApiKey: text("encrypted_api_key").notNull(),
+    encryptedApiSecret: text("encrypted_api_secret").notNull(),
+    maskedApiKey: text("masked_api_key").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+  },
+  (table) => [index("api_keys_user_idx").on(table.userId)],
+);
 
 export const insertApiKeySchema = createInsertSchema(apiKeysTable).omit({
   id: true,

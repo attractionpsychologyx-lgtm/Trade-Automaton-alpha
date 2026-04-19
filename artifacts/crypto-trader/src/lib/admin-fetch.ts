@@ -136,6 +136,19 @@ export interface Strategy {
   webhookSecret: string;
   webhookUrl: string;
   isActive: boolean;
+  // Admin-set "past performance" overrides. Stored nullably; the API surfaces
+  // them in the strategy-performance endpoints when non-null.
+  overrideTotalTrades: number | null;
+  overrideClosedTrades: number | null;
+  overrideWinningTrades: number | null;
+  overrideLosingTrades: number | null;
+  overrideWinRate: string | null;
+  overrideTotalPnl: string | null;
+  overrideAveragePnl: string | null;
+  overrideBestTradePnl: string | null;
+  overrideWorstTradePnl: string | null;
+  overrideMaxDrawdown: string | null;
+  overrideMaxDrawdownPercent: string | null;
   createdAt: string;
   updatedAt: string;
   subscriberCount: number;
@@ -196,4 +209,17 @@ export interface StrategyInput {
   timeframe?: string;
   defaultQuantity?: string;
   isActive?: boolean;
+  // All overrides are optional. Send `null` to clear an override, a number/string
+  // to set one, or omit the field to leave the existing value untouched.
+  overrideTotalTrades?: number | null;
+  overrideClosedTrades?: number | null;
+  overrideWinningTrades?: number | null;
+  overrideLosingTrades?: number | null;
+  overrideWinRate?: string | number | null;
+  overrideTotalPnl?: string | number | null;
+  overrideAveragePnl?: string | number | null;
+  overrideBestTradePnl?: string | number | null;
+  overrideWorstTradePnl?: string | number | null;
+  overrideMaxDrawdown?: string | number | null;
+  overrideMaxDrawdownPercent?: string | number | null;
 }

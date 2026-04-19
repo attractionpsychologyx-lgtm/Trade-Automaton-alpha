@@ -125,6 +125,10 @@ async function executeTradesForUsers(
         await upsertTradeFromExecution({
           userId: user.id,
           strategyId,
+          // apiKey is the joined row from api_keys for this fan-out iteration;
+          // including apiKey.id keeps each connected account's position ledger
+          // independent so concurrent fills don't corrupt each other.
+          apiKeyId: apiKey.id ?? null,
           symbol,
           action: action as "buy" | "sell",
           quantity: tradeQuantity,

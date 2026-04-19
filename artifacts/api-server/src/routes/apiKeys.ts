@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
-import { eq } from "drizzle-orm";
-import { db, apiKeysTable } from "@workspace/db";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { db, apiKeysTable, usersTable } from "@workspace/db";
 import { SaveApiKeyBody } from "@workspace/api-zod";
 import { requireAuth } from "../middlewares/auth";
 import { encrypt, decrypt, maskApiKey } from "../lib/crypto";
@@ -8,13 +8,44 @@ import { verifyDeltaApiKey } from "../lib/deltaExchange";
 
 const router: IRouter = Router();
 
+/**
+ * Hard cap on connected exchange accounts per user. Trade signals fan out
+ * across every connected key so signals execute on every account in parallel.
+ */
+const MAX_API_KEYS_PER_USER = 3;
+
+interface ApiKeyDto {
+  id: number;
+  label: string | null;
+  exchange: string;
+  maskedApiKey: string;
+  createdAt: Date;
+}
+
+function toDto(k: typeof apiKeysTable.$inferSelect): ApiKeyDto {
+  return {
+    id: k.id,
+    label: k.label,
+    exchange: k.exchange,
+    maskedApiKey: k.maskedApiKey,
+    createdAt: k.createdAt,
+  };
+}
+
+// ─── Legacy single-key endpoints (kept for backwards compatibility with the
+//     auto-generated typed React client). They operate on the user's FIRST
+//     connected key for read/verify/delete and UPSERT for save. The new
+//     multi-key endpoints below are what the UI now uses.
+// ─────────────────────────────────────────────────────────────────────────────
+
 router.get("/api-keys", requireAuth, async (req, res): Promise<void> => {
   const userId = req.session.userId!;
-
   const [apiKey] = await db
     .select()
     .from(apiKeysTable)
-    .where(eq(apiKeysTable.userId, userId));
+    .where(eq(apiKeysTable.userId, userId))
+    .orderBy(asc(apiKeysTable.createdAt))
+    .limit(1);
 
   if (!apiKey) {
     res.json({ hasApiKey: false, maskedApiKey: null, exchange: null, createdAt: null });
@@ -30,14 +61,14 @@ router.get("/api-keys", requireAuth, async (req, res): Promise<void> => {
 });
 
 router.post("/api-keys", requireAuth, async (req, res): Promise<void> => {
+  // Legacy single-key endpoint: REPLACES the user's first key (preserves
+  // pre-multi-key client behaviour). New UI calls POST /api-keys/add.
   const userId = req.session.userId!;
-
   const parsed = SaveApiKeyBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid input", message: parsed.error.message });
     return;
   }
-
   const { apiKey, apiSecret, exchange } = parsed.data;
 
   const encryptedApiKey = encrypt(apiKey);
@@ -47,30 +78,21 @@ router.post("/api-keys", requireAuth, async (req, res): Promise<void> => {
   const [existing] = await db
     .select()
     .from(apiKeysTable)
-    .where(eq(apiKeysTable.userId, userId));
+    .where(eq(apiKeysTable.userId, userId))
+    .orderBy(asc(apiKeysTable.createdAt))
+    .limit(1);
 
   let savedKey;
   if (existing) {
     [savedKey] = await db
       .update(apiKeysTable)
-      .set({
-        encryptedApiKey,
-        encryptedApiSecret,
-        maskedApiKey: masked,
-        exchange: exchange || "delta_exchange",
-      })
-      .where(eq(apiKeysTable.userId, userId))
+      .set({ encryptedApiKey, encryptedApiSecret, maskedApiKey: masked, exchange: exchange || "delta_exchange" })
+      .where(eq(apiKeysTable.id, existing.id))
       .returning();
   } else {
     [savedKey] = await db
       .insert(apiKeysTable)
-      .values({
-        userId,
-        encryptedApiKey,
-        encryptedApiSecret,
-        maskedApiKey: masked,
-        exchange: exchange || "delta_exchange",
-      })
+      .values({ userId, encryptedApiKey, encryptedApiSecret, maskedApiKey: masked, exchange: exchange || "delta_exchange" })
       .returning();
   }
 
@@ -83,20 +105,22 @@ router.post("/api-keys", requireAuth, async (req, res): Promise<void> => {
 });
 
 router.delete("/api-keys", requireAuth, async (req, res): Promise<void> => {
+  // LEGACY: deletes ALL of the caller's connected exchange accounts. Pre-multi-key
+  // clients only ever owned one key, so this matched the user's mental model.
+  // The new UI calls DELETE /api-keys/:id for per-account removal.
   const userId = req.session.userId!;
-
   await db.delete(apiKeysTable).where(eq(apiKeysTable.userId, userId));
-
   res.json({ message: "API keys deleted successfully" });
 });
 
 router.post("/api-keys/verify", requireAuth, async (req, res): Promise<void> => {
   const userId = req.session.userId!;
-
   const [apiKey] = await db
     .select()
     .from(apiKeysTable)
-    .where(eq(apiKeysTable.userId, userId));
+    .where(eq(apiKeysTable.userId, userId))
+    .orderBy(asc(apiKeysTable.createdAt))
+    .limit(1);
 
   if (!apiKey) {
     res.status(400).json({ valid: false, message: "No API keys configured. Please add your API keys first.", balance: null });
@@ -105,14 +129,150 @@ router.post("/api-keys/verify", requireAuth, async (req, res): Promise<void> => 
 
   const decryptedKey = decrypt(apiKey.encryptedApiKey);
   const decryptedSecret = decrypt(apiKey.encryptedApiSecret);
-
   const result = await verifyDeltaApiKey(decryptedKey, decryptedSecret);
 
+  res.json({ valid: result.success, message: result.message, balance: result.balance || null });
+});
+
+// ─── Multi-key endpoints (used by the new UI) ───────────────────────────────
+
+/** List all of the calling user's connected exchange accounts (max 3). */
+router.get("/api-keys/list", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session.userId!;
+  const rows = await db
+    .select()
+    .from(apiKeysTable)
+    .where(eq(apiKeysTable.userId, userId))
+    .orderBy(asc(apiKeysTable.createdAt));
+
   res.json({
-    valid: result.success,
-    message: result.message,
-    balance: result.balance || null,
+    keys: rows.map(toDto),
+    limit: MAX_API_KEYS_PER_USER,
+    used: rows.length,
+    canAddMore: rows.length < MAX_API_KEYS_PER_USER,
   });
+});
+
+/** Add a NEW exchange account (does not replace existing ones). */
+router.post("/api-keys/add", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session.userId!;
+
+  const parsed = SaveApiKeyBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid input", message: parsed.error.message });
+    return;
+  }
+  const { apiKey, apiSecret, exchange } = parsed.data;
+  const labelRaw = (req.body as { label?: unknown }).label;
+  const label = typeof labelRaw === "string" && labelRaw.trim() !== "" ? labelRaw.trim().slice(0, 50) : null;
+
+  const maskedNew = maskApiKey(apiKey);
+
+  try {
+    const saved = await db.transaction(async (tx) => {
+      // Lock the user row for the duration of this transaction so concurrent
+      // /api-keys/add calls for the same user are serialized. This makes the
+      // count-then-insert race-free without needing app-level locking.
+      await tx.execute(sql`SELECT 1 FROM ${usersTable} WHERE id = ${userId} FOR UPDATE`);
+
+      const existing = await tx
+        .select({ id: apiKeysTable.id, maskedApiKey: apiKeysTable.maskedApiKey })
+        .from(apiKeysTable)
+        .where(eq(apiKeysTable.userId, userId));
+
+      if (existing.length >= MAX_API_KEYS_PER_USER) {
+        throw Object.assign(new Error("limit"), { __status: 409, __limit: true });
+      }
+
+      // Reject obvious duplicates so the same credential pair isn't connected
+      // twice (which would double-fire orders against the same exchange account).
+      if (existing.some((k) => k.maskedApiKey === maskedNew)) {
+        throw Object.assign(new Error("duplicate"), { __status: 409, __duplicate: true });
+      }
+
+      const [row] = await tx
+        .insert(apiKeysTable)
+        .values({
+          userId,
+          label,
+          encryptedApiKey: encrypt(apiKey),
+          encryptedApiSecret: encrypt(apiSecret),
+          maskedApiKey: maskedNew,
+          exchange: exchange || "delta_exchange",
+        })
+        .returning();
+      return { row, used: existing.length + 1 };
+    });
+
+    res.status(201).json({ key: toDto(saved.row), used: saved.used, limit: MAX_API_KEYS_PER_USER });
+  } catch (err) {
+    const e = err as { __status?: number; __limit?: boolean; __duplicate?: boolean };
+    if (e.__limit) {
+      res.status(409).json({
+        error: "Limit reached",
+        message: `You can connect up to ${MAX_API_KEYS_PER_USER} exchange accounts. Delete one before adding another.`,
+        limit: MAX_API_KEYS_PER_USER,
+      });
+      return;
+    }
+    if (e.__duplicate) {
+      res.status(409).json({
+        error: "Duplicate api key",
+        message: "This API key is already connected. Delete the existing entry first if you want to re-add it.",
+      });
+      return;
+    }
+    throw err;
+  }
+});
+
+/** Delete a specific connected exchange account (must belong to caller). */
+router.delete("/api-keys/:id", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session.userId!;
+  const id = Number.parseInt(req.params.id, 10);
+  if (!Number.isFinite(id) || id <= 0) {
+    res.status(400).json({ error: "Invalid api key id" });
+    return;
+  }
+
+  const result = await db
+    .delete(apiKeysTable)
+    .where(and(eq(apiKeysTable.id, id), eq(apiKeysTable.userId, userId)))
+    .returning({ id: apiKeysTable.id });
+
+  if (result.length === 0) {
+    res.status(404).json({ error: "API key not found" });
+    return;
+  }
+
+  res.json({ deleted: id });
+});
+
+/** Verify one specific connected exchange account against the live exchange. */
+router.post("/api-keys/:id/verify", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session.userId!;
+  const id = Number.parseInt(req.params.id, 10);
+  if (!Number.isFinite(id) || id <= 0) {
+    res.status(400).json({ valid: false, message: "Invalid api key id" });
+    return;
+  }
+
+  const [apiKey] = await db
+    .select()
+    .from(apiKeysTable)
+    .where(and(eq(apiKeysTable.id, id), eq(apiKeysTable.userId, userId)))
+    .limit(1);
+
+  if (!apiKey) {
+    res.status(404).json({ valid: false, message: "API key not found", balance: null });
+    return;
+  }
+
+  const decryptedKey = decrypt(apiKey.encryptedApiKey);
+  const decryptedSecret = decrypt(apiKey.encryptedApiSecret);
+  const result = await verifyDeltaApiKey(decryptedKey, decryptedSecret);
+
+  res.json({ valid: result.success, message: result.message, balance: result.balance || null });
 });
 
 router.get("/server-ip", requireAuth, async (_req, res): Promise<void> => {

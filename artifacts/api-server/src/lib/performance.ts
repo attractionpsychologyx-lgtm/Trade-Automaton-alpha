@@ -7,7 +7,7 @@
  *                                 returned by the /api/strategy-performance endpoints.
  */
 import { and, asc, desc, eq, sql } from "drizzle-orm";
-import { db, tradesTable, type Trade } from "@workspace/db";
+import { db, tradesTable, type Strategy, type Trade } from "@workspace/db";
 import { logger } from "./logger";
 
 type TradeAction = "buy" | "sell";
@@ -15,6 +15,7 @@ type TradeAction = "buy" | "sell";
 interface UpsertArgs {
   userId: number;
   strategyId: number | null;
+  apiKeyId: number | null;
   symbol: string;
   action: TradeAction;
   quantity: number;
@@ -37,7 +38,7 @@ interface UpsertArgs {
  * the trade-execution path.
  */
 export async function upsertTradeFromExecution(args: UpsertArgs): Promise<void> {
-  const { userId, strategyId, symbol, action, quantity, price, exchange } = args;
+  const { userId, strategyId, apiKeyId, symbol, action, quantity, price, exchange } = args;
 
   if (!strategyId || price == null || !Number.isFinite(price) || price <= 0 || quantity <= 0) {
     return;
@@ -46,6 +47,14 @@ export async function upsertTradeFromExecution(args: UpsertArgs): Promise<void> 
   try {
     const desiredSide: "long" | "short" = action === "buy" ? "long" : "short";
     const closingSide: "long" | "short" = desiredSide === "long" ? "short" : "long";
+
+    // Open-position lookup is scoped by apiKeyId so each connected exchange
+    // account has its own independent position ledger. When apiKeyId is null
+    // (legacy / pre-multi-key rows), we fall back to the old (user, strategy,
+    // symbol) lookup so historical rows still close cleanly.
+    const apiKeyClause = apiKeyId == null
+      ? sql`${tradesTable.apiKeyId} IS NULL`
+      : eq(tradesTable.apiKeyId, apiKeyId);
 
     const [openTrade] = await db
       .select()
@@ -56,6 +65,7 @@ export async function upsertTradeFromExecution(args: UpsertArgs): Promise<void> 
           eq(tradesTable.strategyId, strategyId),
           eq(tradesTable.symbol, symbol),
           eq(tradesTable.status, "open"),
+          apiKeyClause,
         ),
       )
       .limit(1);
@@ -94,6 +104,7 @@ export async function upsertTradeFromExecution(args: UpsertArgs): Promise<void> 
       .values({
         userId,
         strategyId,
+        apiKeyId,
         symbol,
         side: desiredSide,
         status: "open",
@@ -228,6 +239,66 @@ export async function computeStrategyPerformance(filters: PerformanceFilters): P
     maxDrawdown,
     maxDrawdownPercent: maxDrawdownPct,
   };
+}
+
+/**
+ * Apply admin-set performance overrides on top of computed metrics.
+ *
+ * Each `override*` column on the strategy is independently nullable. When a
+ * column is non-null, the corresponding metric in the response is replaced
+ * with the override value. The `overridden` flag tells the frontend that at
+ * least one displayed metric is admin-set rather than computed.
+ */
+export function applyPerformanceOverrides(
+  computed: PerformanceSummary,
+  strategy: Pick<
+    Strategy,
+    | "overrideTotalTrades"
+    | "overrideClosedTrades"
+    | "overrideWinningTrades"
+    | "overrideLosingTrades"
+    | "overrideWinRate"
+    | "overrideTotalPnl"
+    | "overrideAveragePnl"
+    | "overrideBestTradePnl"
+    | "overrideWorstTradePnl"
+    | "overrideMaxDrawdown"
+    | "overrideMaxDrawdownPercent"
+  >,
+): PerformanceSummary & { overridden: boolean } {
+  let overridden = false;
+  const out: PerformanceSummary & { overridden: boolean } = { ...computed, overridden: false };
+
+  const setInt = (k: keyof PerformanceSummary, v: number | null | undefined) => {
+    if (v != null) {
+      (out as unknown as Record<string, number>)[k as string] = v;
+      overridden = true;
+    }
+  };
+  const setNum = (k: keyof PerformanceSummary, v: string | null | undefined) => {
+    if (v != null) {
+      const n = Number(v);
+      if (Number.isFinite(n)) {
+        (out as unknown as Record<string, number>)[k as string] = n;
+        overridden = true;
+      }
+    }
+  };
+
+  setInt("totalTrades", strategy.overrideTotalTrades);
+  setInt("closedTrades", strategy.overrideClosedTrades);
+  setInt("winningTrades", strategy.overrideWinningTrades);
+  setInt("losingTrades", strategy.overrideLosingTrades);
+  setNum("winRate", strategy.overrideWinRate);
+  setNum("totalPnl", strategy.overrideTotalPnl);
+  setNum("averagePnl", strategy.overrideAveragePnl);
+  setNum("bestTradePnl", strategy.overrideBestTradePnl);
+  setNum("worstTradePnl", strategy.overrideWorstTradePnl);
+  setNum("maxDrawdown", strategy.overrideMaxDrawdown);
+  setNum("maxDrawdownPercent", strategy.overrideMaxDrawdownPercent);
+
+  out.overridden = overridden;
+  return out;
 }
 
 /**

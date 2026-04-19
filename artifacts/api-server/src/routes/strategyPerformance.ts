@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { db, strategiesTable, userStrategiesTable, usersTable } from "@workspace/db";
 import { requireAuth } from "../middlewares/auth";
 import {
+  applyPerformanceOverrides,
   computeEquityCurve,
   computeStrategyPerformance,
   listRecentClosedTrades,
@@ -47,7 +48,8 @@ router.get("/strategy-performance/:strategyId", requireAuth, async (req, res): P
   }
 
   const { scope, userId } = await resolveScope(req);
-  const summary = await computeStrategyPerformance({ strategyId, userId });
+  const computed = await computeStrategyPerformance({ strategyId, userId });
+  const summary = applyPerformanceOverrides(computed, strategy);
 
   res.json({
     scope,
@@ -127,7 +129,10 @@ router.get("/strategy-performance", requireAuth, async (req, res): Promise<void>
 
   const items = await Promise.all(
     subs.map(async (s) => {
-      const summary = await computeStrategyPerformance({ strategyId: s.id, userId });
+      const computed = await computeStrategyPerformance({ strategyId: s.id, userId });
+      // Re-fetch the full strategy to pick up override columns for the summary.
+      const [full] = await db.select().from(strategiesTable).where(eq(strategiesTable.id, s.id)).limit(1);
+      const summary = full ? applyPerformanceOverrides(computed, full) : { ...computed, overridden: false };
       return { strategy: s, ...summary };
     }),
   );

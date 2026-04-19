@@ -14,6 +14,27 @@ const emptyForm: StrategyInput = {
   isActive: true,
 };
 
+/**
+ * Past-performance override fields. Each is a free-text input — empty string
+ * means "clear the override" and is sent as `null`. Numeric strings are sent
+ * as-is for the backend to parse / store. Order = display order in the modal.
+ */
+const OVERRIDE_FIELDS = [
+  { key: "overrideTotalTrades", label: "Total trades", placeholder: "e.g. 1248", isInt: true },
+  { key: "overrideClosedTrades", label: "Closed trades", placeholder: "e.g. 1205", isInt: true },
+  { key: "overrideWinningTrades", label: "Winning trades", placeholder: "e.g. 824", isInt: true },
+  { key: "overrideLosingTrades", label: "Losing trades", placeholder: "e.g. 381", isInt: true },
+  { key: "overrideWinRate", label: "Win rate (%)", placeholder: "e.g. 68.4", isInt: false },
+  { key: "overrideTotalPnl", label: "Total PnL", placeholder: "e.g. 14250.75", isInt: false },
+  { key: "overrideAveragePnl", label: "Avg PnL / trade", placeholder: "e.g. 11.83", isInt: false },
+  { key: "overrideBestTradePnl", label: "Best trade", placeholder: "e.g. 980.50", isInt: false },
+  { key: "overrideWorstTradePnl", label: "Worst trade", placeholder: "e.g. -420.10", isInt: false },
+  { key: "overrideMaxDrawdown", label: "Max drawdown ($)", placeholder: "e.g. 1250.00", isInt: false },
+  { key: "overrideMaxDrawdownPercent", label: "Max drawdown (%)", placeholder: "e.g. 8.7", isInt: false },
+] as const;
+
+type OverrideKey = typeof OVERRIDE_FIELDS[number]["key"];
+
 function copyToClipboard(text: string, onCopied: () => void) {
   navigator.clipboard.writeText(text).then(onCopied).catch(() => {});
 }
@@ -54,6 +75,17 @@ function StrategyModal({
         }
       : emptyForm
   );
+  // Override fields are kept as plain strings in the form (so we can detect
+  // "blank vs zero" cleanly); they are converted to null/number on submit.
+  const [overrides, setOverrides] = useState<Record<OverrideKey, string>>(() => {
+    const init = {} as Record<OverrideKey, string>;
+    for (const f of OVERRIDE_FIELDS) {
+      const raw = strategy ? (strategy as unknown as Record<string, unknown>)[f.key] : null;
+      init[f.key] = raw == null ? "" : String(raw);
+    }
+    return init;
+  });
+  const [showOverrides, setShowOverrides] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -62,10 +94,25 @@ function StrategyModal({
     setError("");
     setSaving(true);
     try {
-      await onSave({
+      const payload: StrategyInput = {
         ...form,
         slug: form.slug || form.name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, ""),
-      });
+      };
+      // Always send the override fields so blanking an input clears the
+      // server-side override (admin "remove the bait number" flow).
+      for (const f of OVERRIDE_FIELDS) {
+        const raw = overrides[f.key].trim();
+        if (raw === "") {
+          (payload as Record<string, unknown>)[f.key] = null;
+        } else {
+          const n = Number(raw);
+          if (!Number.isFinite(n)) {
+            throw new Error(`"${f.label}" must be a number`);
+          }
+          (payload as Record<string, unknown>)[f.key] = f.isInt ? Math.trunc(n) : raw;
+        }
+      }
+      await onSave(payload);
       onClose();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Save failed");
@@ -160,6 +207,43 @@ function StrategyModal({
               className="rounded border-input"
             />
             <label htmlFor="isActive" className="text-sm text-foreground">Active — accept incoming signals</label>
+          </div>
+
+          {/* Past-performance overrides --------------------------------- */}
+          <div className="border border-border rounded-lg overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowOverrides(v => !v)}
+              className="w-full flex items-center justify-between px-4 py-2.5 bg-muted/30 hover:bg-muted/50 transition-colors text-left"
+            >
+              <div>
+                <p className="text-sm font-medium text-foreground">Past performance overrides</p>
+                <p className="text-[11px] text-muted-foreground">
+                  Optional. When set, these values replace the live computed metrics shown to subscribers.
+                </p>
+              </div>
+              <span className="text-xs text-muted-foreground">{showOverrides ? "Hide" : "Edit"}</span>
+            </button>
+            {showOverrides && (
+              <div className="p-4 grid grid-cols-2 gap-3 bg-background">
+                {OVERRIDE_FIELDS.map(f => (
+                  <div key={f.key}>
+                    <label className="block text-[11px] font-medium text-muted-foreground mb-1">{f.label}</label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={overrides[f.key]}
+                      onChange={e => setOverrides(o => ({ ...o, [f.key]: e.target.value }))}
+                      placeholder={f.placeholder}
+                      className="w-full px-2.5 py-1.5 text-sm bg-background border border-input rounded focus:outline-none focus:ring-1 focus:ring-primary font-mono"
+                    />
+                  </div>
+                ))}
+                <p className="col-span-2 text-[11px] text-muted-foreground border-t border-border pt-2 mt-1">
+                  Leave any field blank to clear that override and fall back to the value computed from real trades.
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="flex gap-2 pt-2">

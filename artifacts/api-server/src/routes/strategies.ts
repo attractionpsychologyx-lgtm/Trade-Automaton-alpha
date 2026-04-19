@@ -89,16 +89,77 @@ router.get("/admin/strategies", requireAdmin, async (_req, res): Promise<void> =
   res.json(result);
 });
 
+/**
+ * Whitelist of admin-editable "past performance" override fields.
+ * These flow through `applyOverrideFields` on both create and update so that
+ * exactly the same validation/normalisation runs for either operation.
+ */
+const OVERRIDE_NUMERIC_FIELDS = [
+  "overrideWinRate",
+  "overrideTotalPnl",
+  "overrideAveragePnl",
+  "overrideBestTradePnl",
+  "overrideWorstTradePnl",
+  "overrideMaxDrawdown",
+  "overrideMaxDrawdownPercent",
+] as const;
+const OVERRIDE_INT_FIELDS = [
+  "overrideTotalTrades",
+  "overrideClosedTrades",
+  "overrideWinningTrades",
+  "overrideLosingTrades",
+] as const;
+
+/**
+ * Validate and apply override fields. Throws an Error (caller maps to 400)
+ * when a field is present but contains a non-numeric value, instead of
+ * silently dropping it. Empty string and null both clear the override.
+ */
+function applyOverrideFields(
+  src: Record<string, unknown>,
+  target: Partial<typeof strategiesTable.$inferInsert>,
+): void {
+  const setNull = (f: string) => { (target as Record<string, unknown>)[f] = null; };
+
+  for (const f of OVERRIDE_INT_FIELDS) {
+    if (!(f in src)) continue;
+    const v = src[f];
+    if (v === null || v === "") { setNull(f); continue; }
+    if (typeof v === "number" && Number.isFinite(v)) {
+      (target as Record<string, unknown>)[f] = Math.trunc(v);
+      continue;
+    }
+    if (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v))) {
+      (target as Record<string, unknown>)[f] = Math.trunc(Number(v));
+      continue;
+    }
+    throw new Error(`Invalid value for ${f}: must be an integer or null`);
+  }
+  for (const f of OVERRIDE_NUMERIC_FIELDS) {
+    if (!(f in src)) continue;
+    const v = src[f];
+    if (v === null || v === "") { setNull(f); continue; }
+    if (typeof v === "number" && Number.isFinite(v)) {
+      (target as Record<string, unknown>)[f] = v.toString();
+      continue;
+    }
+    if (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v))) {
+      (target as Record<string, unknown>)[f] = v.trim();
+      continue;
+    }
+    throw new Error(`Invalid value for ${f}: must be a number or null`);
+  }
+}
+
 router.post("/admin/strategies", requireAdmin, async (req, res): Promise<void> => {
-  const { name, slug, description, tradingPair, timeframe, defaultQuantity, isActive } = req.body as {
-    name: string;
-    slug: string;
-    description?: string;
-    tradingPair?: string;
-    timeframe?: string;
-    defaultQuantity?: string;
-    isActive?: boolean;
-  };
+  const body = req.body as Record<string, unknown>;
+  const name = body.name as string | undefined;
+  const slug = body.slug as string | undefined;
+  const description = body.description as string | undefined;
+  const tradingPair = body.tradingPair as string | undefined;
+  const timeframe = body.timeframe as string | undefined;
+  const defaultQuantity = body.defaultQuantity as string | undefined;
+  const isActive = body.isActive as boolean | undefined;
 
   if (!name || !slug) {
     res.status(400).json({ error: "name and slug are required" });
@@ -112,19 +173,24 @@ router.post("/admin/strategies", requireAdmin, async (req, res): Promise<void> =
 
   const webhookSecret = generateWebhookSecret();
 
-  const [strategy] = await db
-    .insert(strategiesTable)
-    .values({
-      name,
-      slug,
-      description: description || null,
-      tradingPair: tradingPair || null,
-      timeframe: timeframe || null,
-      defaultQuantity: defaultQuantity || "1",
-      webhookSecret,
-      isActive: isActive !== undefined ? isActive : true,
-    })
-    .returning();
+  const insertData: typeof strategiesTable.$inferInsert = {
+    name,
+    slug,
+    description: description || null,
+    tradingPair: tradingPair || null,
+    timeframe: timeframe || null,
+    defaultQuantity: defaultQuantity || "1",
+    webhookSecret,
+    isActive: isActive !== undefined ? isActive : true,
+  };
+  try {
+    applyOverrideFields(body, insertData);
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : "Invalid override field" });
+    return;
+  }
+
+  const [strategy] = await db.insert(strategiesTable).values(insertData).returning();
 
   res.status(201).json(await withStats(strategy));
 });
@@ -136,15 +202,14 @@ router.patch("/admin/strategies/:id", requireAdmin, async (req, res): Promise<vo
     return;
   }
 
-  const { name, slug, description, tradingPair, timeframe, defaultQuantity, isActive } = req.body as {
-    name?: string;
-    slug?: string;
-    description?: string;
-    tradingPair?: string;
-    timeframe?: string;
-    defaultQuantity?: string;
-    isActive?: boolean;
-  };
+  const body = req.body as Record<string, unknown>;
+  const name = body.name as string | undefined;
+  const slug = body.slug as string | undefined;
+  const description = body.description as string | undefined;
+  const tradingPair = body.tradingPair as string | undefined;
+  const timeframe = body.timeframe as string | undefined;
+  const defaultQuantity = body.defaultQuantity as string | undefined;
+  const isActive = body.isActive as boolean | undefined;
 
   if (slug !== undefined && !isValidSlug(slug)) {
     res.status(400).json({ error: "slug must contain only lowercase letters, numbers, and hyphens" });
@@ -159,6 +224,12 @@ router.patch("/admin/strategies/:id", requireAdmin, async (req, res): Promise<vo
   if (timeframe !== undefined) updateData.timeframe = timeframe;
   if (defaultQuantity !== undefined) updateData.defaultQuantity = defaultQuantity;
   if (isActive !== undefined) updateData.isActive = isActive;
+  try {
+    applyOverrideFields(body, updateData);
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : "Invalid override field" });
+    return;
+  }
 
   if (Object.keys(updateData).length === 0) {
     res.status(400).json({ error: "No fields to update" });
@@ -263,20 +334,34 @@ router.post("/strategies/:id/subscribe", requireAuth, async (req, res): Promise<
     return;
   }
 
-  const [existing] = await db
-    .select()
-    .from(userStrategiesTable)
-    .where(and(eq(userStrategiesTable.userId, userId), eq(userStrategiesTable.strategyId, strategyId)))
-    .limit(1);
+  // Enforce ONE-strategy-per-user atomically using INSERT ... ON CONFLICT
+  // (user_id) DO UPDATE. The `user_strategies_user_unique_idx` unique index
+  // is the conflict target, so two concurrent subscribe calls can never create
+  // two rows for the same user — the loser of the race transparently overwrites
+  // the row instead of erroring.
+  //
+  // `xmax = 0` after RETURNING tells us whether the row was newly inserted
+  // (true) or updated from a prior subscription (false), which we surface as
+  // the `switched` flag for the client.
+  const inserted = await db
+    .insert(userStrategiesTable)
+    .values({ userId, strategyId })
+    .onConflictDoUpdate({
+      target: userStrategiesTable.userId,
+      set: { strategyId, subscribedAt: new Date() },
+    })
+    .returning({
+      id: userStrategiesTable.id,
+      strategyId: userStrategiesTable.strategyId,
+      wasInsert: sql<boolean>`xmax = 0`,
+    });
 
-  if (existing) {
-    res.json({ message: "Already subscribed" });
-    return;
-  }
-
-  await db.insert(userStrategiesTable).values({ userId, strategyId });
-
-  res.status(201).json({ message: "Subscribed successfully" });
+  const row = inserted[0];
+  const switched = row && !row.wasInsert;
+  res.status(switched || row ? 201 : 200).json({
+    message: switched ? "Switched subscription to new strategy" : "Subscribed successfully",
+    switched: !!switched,
+  });
 });
 
 router.delete("/strategies/:id/unsubscribe", requireAuth, async (req, res): Promise<void> => {
