@@ -5,7 +5,7 @@ generated = []
 id = "R3WCn2DWG0FLr6OUOg9Gf"
 uri = "file://exports/alpharapid-deploy.tar.gz"
 type = "unspecified"
-title = "alpharapid-deploy.tar.gz (fixed VPS install package)"
+title = "alpharapid-deploy.tar.gz — final VPS package"
 
 [[outputs]]
 id = "phaC4hrV8M9zx3KuJd_Yy"
