@@ -53,6 +53,29 @@ function detectSignalIntent(rawAction: unknown): "entry" | "exit" | null {
   return null;
 }
 
+/**
+ * Read TradingView's `{{strategy.market_position_size}}` placeholder.
+ * Whatever the user sends as `position_size`, normalise it to:
+ *
+ *   - "exit"  if the value parses as the number 0
+ *   - "entry" if it parses as any non-zero finite number
+ *   - null    if it's missing, blank, the literal string "{{strategy.
+ *             market_position_size}}" (TradingView didn't substitute),
+ *             or anything else we can't make sense of
+ *
+ * Strings are trimmed before parsing, and we accept negative values
+ * (short positions) and decimals (fractional contracts).
+ */
+function parsePositionSizeIntent(raw: unknown): "entry" | "exit" | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw === "boolean") return null;
+  const s = typeof raw === "string" ? raw.trim() : raw;
+  if (s === "" || (typeof s === "string" && s.startsWith("{{"))) return null;
+  const n = typeof s === "number" ? s : Number(s);
+  if (!Number.isFinite(n)) return null;
+  return n === 0 ? "exit" : "entry";
+}
+
 function normalisePayload(body: unknown): Record<string, unknown> {
   if (!body || typeof body !== "object") return {};
   const src = body as Record<string, unknown>;
@@ -442,12 +465,24 @@ router.post("/webhook/tradingview/:strategySlug", async (req, res): Promise<void
     return;
   }
 
-  // Capture intent from the RAW action token before normalisation collapses
-  // it to plain buy/sell — we need this to know whether the strategy is
-  // entering or exiting a position (for the new-subscriber safety gate).
+  // Determine whether this signal is an ENTRY or an EXIT. We try, in order:
+  //
+  //   1. `position_size` field — the recommended TradingView placeholder
+  //      `{{strategy.market_position_size}}` resolves to the position size
+  //      AFTER the order. 0 ⇒ exit, non-zero ⇒ entry. This is the only
+  //      reliable signal when the alert action is the plain `buy`/`sell`
+  //      that `{{strategy.order.action}}` produces.
+  //   2. Fall back to inspecting the raw action token for explicit verbs
+  //      like `exit_long`, `close`, `tp`, `sl`, etc. — for users on older
+  //      Pine scripts that emit the verb directly.
+  //   3. If neither yields an answer, intent is `null` (unknown) and the
+  //      conservative path below treats it as in-position.
   const rawBody = (req.body ?? {}) as Record<string, unknown>;
+  const positionSizeRaw = rawBody.position_size ?? rawBody.market_position_size ?? rawBody.position;
+  const positionSizeIntent = parsePositionSizeIntent(positionSizeRaw);
   const rawActionToken = rawBody.action ?? rawBody.side ?? rawBody.direction ?? rawBody.order_action ?? rawBody.signal;
-  const signalIntent = detectSignalIntent(rawActionToken);
+  const signalIntent: "entry" | "exit" | null =
+    positionSizeIntent ?? detectSignalIntent(rawActionToken);
 
   const normalised = normalisePayload(req.body);
   const parsed = TradingViewWebhookBody.safeParse(normalised);

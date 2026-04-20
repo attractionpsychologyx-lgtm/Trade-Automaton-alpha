@@ -518,6 +518,7 @@ export default function AdminStrategiesPage() {
                           symbol: "{{ticker}}",
                           quantity: parseFloat(strategy.defaultQuantity) || 1,
                           price: "{{close}}",
+                          position_size: "{{strategy.market_position_size}}",
                         }, null, 2)} />
                       </div>
                       <div className="bg-background border border-input rounded px-2.5 py-2">
@@ -526,10 +527,11 @@ export default function AdminStrategiesPage() {
   "action": "{{strategy.order.action}}",
   "symbol": "{{ticker}}",
   "quantity": ${parseFloat(strategy.defaultQuantity) || 1},
-  "price": "{{close}}"
+  "price": "{{close}}",
+  "position_size": "{{strategy.market_position_size}}"
 }`}</pre>
                         <p className="text-[10px] text-muted-foreground mt-1.5 border-t border-border pt-1.5">
-                          One alert handles both directions — <code className="bg-muted px-0.5 rounded">{"{{strategy.order.action}}"}</code> resolves to <code className="bg-muted px-0.5 rounded">buy</code> or <code className="bg-muted px-0.5 rounded">sell</code>. Orders are <strong className="text-foreground">always executed at market</strong> on the user's exchange; the <code className="bg-muted px-0.5 rounded">price</code> field is recorded for performance tracking only and never turned into a limit order.
+                          <code className="bg-muted px-0.5 rounded">{"{{strategy.order.action}}"}</code> gives the side (<code className="bg-muted px-0.5 rounded">buy</code>/<code className="bg-muted px-0.5 rounded">sell</code>); <code className="bg-muted px-0.5 rounded">{"{{strategy.market_position_size}}"}</code> is the position <strong className="text-foreground">after</strong> this order — <code className="bg-muted px-0.5 rounded">0</code> means the order is an <strong className="text-foreground">exit</strong>, anything non-zero is an <strong className="text-foreground">entry</strong>. This is what tells the bot to flag the strategy as in-trade vs flat and to send <code className="bg-muted px-0.5 rounded">reduce_only</code> on closes. Orders are <strong className="text-foreground">always executed at market</strong>; the <code className="bg-muted px-0.5 rounded">price</code> field is recorded for performance tracking only.
                         </p>
                       </div>
                     </div>
