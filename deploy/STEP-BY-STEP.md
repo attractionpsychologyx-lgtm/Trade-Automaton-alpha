@@ -74,6 +74,8 @@ Fill in:
 - `SESSION_SECRET` — generate with: `openssl rand -hex 32`
 - `RESEND_API_KEY` — get from your Resend account (https://resend.com)
 - `PUBLIC_URL` — `https://alpharapid.com`
+- `BASE_PATH` — keep as `/` (only change if you serve the app under a sub-path like `/app/`)
+- `PORT` — keep as `8080` (must match the upstream port in `nginx-alpharapid.conf`)
 
 Save with `Ctrl+O`, `Enter`, `Ctrl+X`.
 
