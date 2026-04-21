@@ -6,6 +6,7 @@ import { RiskBar } from "./risk-bar";
 
 const NAV_LINKS = [
   { href: "/", label: "Home" },
+  { href: "/our-strategies", label: "Strategies" },
   { href: "/how-to-connect", label: "How to Connect" },
   { href: "/blog", label: "Blog" },
   { href: "/contact", label: "Contact" },
@@ -109,6 +110,7 @@ function PublicFooter() {
               {[
                 { href: "/#features", label: "Features" },
                 { href: "/#pricing", label: "Pricing" },
+                { href: "/our-strategies", label: "Strategies" },
                 { href: "/how-to-connect", label: "How to Connect" },
                 { href: "/blog", label: "Blog" },
               ].map(l => (

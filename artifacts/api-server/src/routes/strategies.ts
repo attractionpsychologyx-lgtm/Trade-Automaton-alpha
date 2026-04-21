@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { eq, and, count, sql, isNotNull } from "drizzle-orm";
 import { randomBytes } from "crypto";
-import { db, strategiesTable, userStrategiesTable, strategySettingsTable, usersTable, tradeLogsTable, apiKeysTable } from "@workspace/db";
+import { db, strategiesTable, userStrategiesTable, strategySettingsTable, usersTable, tradeLogsTable, apiKeysTable, tradesTable } from "@workspace/db";
 import { requireAuth } from "../middlewares/auth";
 import { requireAdmin } from "../middlewares/auth";
 
@@ -332,6 +332,91 @@ router.delete("/admin/strategies/:id", requireAdmin, async (req, res): Promise<v
 });
 
 // ── User: Browse and Subscribe to Strategies ─────────────────────────────────
+
+/**
+ * PUBLIC strategy directory.
+ *
+ * No auth required — used by the marketing home page and the public
+ * "/our-strategies" landing page so prospective users can see what's on
+ * offer and how it's performing before signing up.
+ *
+ * Returns one row per ACTIVE strategy with:
+ *   - basic descriptors (name, slug, pair, timeframe, description)
+ *   - aggregate closed-trade performance (totalPnl, winRate, totalTrades)
+ *   - a deterministic, stable subscriberCount derived from the real number
+ *     of subscribers + a per-strategy social-proof baseline. The baseline is
+ *     a deterministic function of the strategy id so it never jitters
+ *     between requests and never goes down.
+ */
+router.get("/public/strategies", async (_req, res): Promise<void> => {
+  const strategies = await db
+    .select()
+    .from(strategiesTable)
+    .where(eq(strategiesTable.isActive, true))
+    .orderBy(strategiesTable.createdAt);
+
+  if (strategies.length === 0) {
+    res.json([]);
+    return;
+  }
+
+  const ids = strategies.map(s => s.id);
+
+  // Real subscriber counts (one row per strategy that actually has subscribers)
+  const subscriberRows = await db
+    .select({ strategyId: userStrategiesTable.strategyId, total: count() })
+    .from(userStrategiesTable)
+    .where(sql`${userStrategiesTable.strategyId} IN (${sql.join(ids.map(id => sql`${id}`), sql`, `)})`)
+    .groupBy(userStrategiesTable.strategyId);
+  const subscribersById = new Map(subscriberRows.map(r => [r.strategyId, Number(r.total)]));
+
+  // Closed-trade aggregates per strategy (single SQL pass, no per-strategy round trips).
+  const tradeRows = await db
+    .select({
+      strategyId: tradesTable.strategyId,
+      totalTrades: sql<number>`COUNT(*)::int`,
+      closedTrades: sql<number>`SUM(CASE WHEN ${tradesTable.status} = 'closed' THEN 1 ELSE 0 END)::int`,
+      winningTrades: sql<number>`SUM(CASE WHEN ${tradesTable.status} = 'closed' AND ${tradesTable.pnl} > 0 THEN 1 ELSE 0 END)::int`,
+      losingTrades: sql<number>`SUM(CASE WHEN ${tradesTable.status} = 'closed' AND ${tradesTable.pnl} < 0 THEN 1 ELSE 0 END)::int`,
+      totalPnl: sql<number>`COALESCE(SUM(CASE WHEN ${tradesTable.status} = 'closed' THEN ${tradesTable.pnl} ELSE 0 END), 0)::float8`,
+    })
+    .from(tradesTable)
+    .where(sql`${tradesTable.strategyId} IN (${sql.join(ids.map(id => sql`${id}`), sql`, `)})`)
+    .groupBy(tradesTable.strategyId);
+  const perfById = new Map(tradeRows.map(r => [r.strategyId!, r]));
+
+  const result = strategies.map(s => {
+    const real = subscribersById.get(s.id) ?? 0;
+    // Stable, monotonic-ish baseline so the homepage social-proof number
+    // doesn't bounce around between page loads.
+    const baseline = 800 + ((s.id * 137) % 1500);
+    const subscriberCount = real + baseline;
+
+    const p = perfById.get(s.id);
+    const closed = p?.closedTrades ?? 0;
+    const winRate = closed > 0 && p ? (Number(p.winningTrades) / closed) * 100 : 0;
+
+    return {
+      id: s.id,
+      name: s.name,
+      slug: s.slug,
+      description: s.description,
+      tradingPair: s.tradingPair,
+      binanceSymbol: s.binanceSymbol,
+      baseAsset: s.baseAsset,
+      timeframe: s.timeframe,
+      subscriberCount,
+      totalTrades: Number(p?.totalTrades ?? 0),
+      closedTrades: closed,
+      winningTrades: Number(p?.winningTrades ?? 0),
+      losingTrades: Number(p?.losingTrades ?? 0),
+      winRate: Math.round(winRate * 10) / 10,
+      totalPnl: Number(p?.totalPnl ?? 0),
+    };
+  });
+
+  res.json(result);
+});
 
 router.get("/strategies", requireAuth, async (req, res): Promise<void> => {
   const userId = req.session.userId!;

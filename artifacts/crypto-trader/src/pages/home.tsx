@@ -4,9 +4,26 @@ import { useState } from "react";
 import { PublicLayout } from "@/components/layout/public-layout";
 import {
   Zap, Shield, ArrowRight, CheckCircle2, Key, Bot,
-  ChevronDown, IndianRupee, DollarSign,
+  ChevronDown, IndianRupee, DollarSign, TrendingUp, TrendingDown,
+  Users, Target, Activity, ExternalLink,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+
+interface PublicStrategy {
+  id: number;
+  name: string;
+  slug: string;
+  description: string | null;
+  tradingPair: string | null;
+  binanceSymbol: string | null;
+  baseAsset: string | null;
+  timeframe: string | null;
+  subscriberCount: number;
+  totalTrades: number;
+  closedTrades: number;
+  winRate: number;
+  totalPnl: number;
+}
 
 interface ApiPlan {
   id: number;
@@ -73,6 +90,19 @@ export default function HomePage() {
     staleTime: 300_000,
   });
 
+  // Live strategy directory used by the "Live strategies" preview section.
+  // Only the first 3 are shown here; the full list lives at /our-strategies.
+  const { data: strategies = [] } = useQuery<PublicStrategy[]>({
+    queryKey: ["public-strategies"],
+    queryFn: async () => {
+      const res = await fetch("/api/public/strategies");
+      if (!res.ok) throw new Error("Failed to load strategies");
+      return res.json() as Promise<PublicStrategy[]>;
+    },
+    staleTime: 60_000,
+  });
+  const previewStrategies = strategies.slice(0, 3);
+
   const activePlans = plans.filter(p => p.isActive);
 
   return (
@@ -133,6 +163,146 @@ export default function HomePage() {
                 </div>
               );
             })}
+          </div>
+        </div>
+      </section>
+
+      {/* ── LIVE STRATEGIES PREVIEW ──────────────────────── */}
+      {previewStrategies.length > 0 && (
+        <section className="py-14 sm:py-20 px-4 sm:px-6 border-t border-border">
+          <div className="max-w-5xl mx-auto">
+            <div className="flex items-end justify-between gap-4 mb-8 sm:mb-10 flex-wrap">
+              <div>
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary/10 border border-primary/20 text-[10px] sm:text-xs text-primary font-medium mb-3">
+                  <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
+                  Live performance
+                </div>
+                <h2 className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight">
+                  Strategies trading right now
+                </h2>
+                <p className="text-sm text-muted-foreground mt-2 max-w-md">
+                  Real numbers from the algorithms that will run on your account.
+                </p>
+              </div>
+              <Link
+                href="/our-strategies"
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:text-primary/80 transition-colors"
+              >
+                View all strategies <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5">
+              {previewStrategies.map((s) => {
+                const positive = s.totalPnl >= 0;
+                const symbol = s.tradingPair || s.binanceSymbol || (s.baseAsset ? `${s.baseAsset}USDT` : "—");
+                const subsLabel = s.subscriberCount >= 1000
+                  ? `${(s.subscriberCount / 1000).toFixed(s.subscriberCount >= 10000 ? 0 : 1)}k`
+                  : `${s.subscriberCount}`;
+                return (
+                  <div key={s.id} className="border border-border bg-card rounded-2xl p-5 hover:border-primary/40 transition-colors flex flex-col">
+                    <div className="flex items-start justify-between gap-2 mb-2">
+                      <p className="text-[11px] font-mono text-muted-foreground">{symbol}{s.timeframe ? ` · ${s.timeframe}` : ""}</p>
+                      <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 border border-primary/20">
+                        <Users className="w-2.5 h-2.5 text-primary" />
+                        <span className="text-[10px] font-bold text-primary">{subsLabel}</span>
+                      </div>
+                    </div>
+                    <h3 className="text-base font-bold text-foreground mb-3 leading-tight">{s.name}</h3>
+
+                    <div className="grid grid-cols-3 gap-2 mb-4">
+                      <div>
+                        <p className="text-[9px] uppercase text-muted-foreground/70 font-medium tracking-wider">P&amp;L</p>
+                        <p className={cn("text-sm font-bold tabular-nums flex items-center gap-0.5", positive ? "text-green-400" : "text-red-400")}>
+                          {positive ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
+                          {(s.totalPnl >= 0 ? "+" : "") + (Math.abs(s.totalPnl) >= 1000 ? s.totalPnl.toFixed(0) : s.totalPnl.toFixed(2))}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[9px] uppercase text-muted-foreground/70 font-medium tracking-wider">Win</p>
+                        <p className="text-sm font-bold text-foreground tabular-nums flex items-center gap-0.5">
+                          <Target className="w-3 h-3 text-muted-foreground" />
+                          {s.closedTrades > 0 ? `${s.winRate.toFixed(0)}%` : "—"}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[9px] uppercase text-muted-foreground/70 font-medium tracking-wider">Trades</p>
+                        <p className="text-sm font-bold text-foreground tabular-nums flex items-center gap-0.5">
+                          <Activity className="w-3 h-3 text-muted-foreground" />
+                          {s.totalTrades}
+                        </p>
+                      </div>
+                    </div>
+
+                    <Link href="/our-strategies" className="mt-auto text-xs text-primary hover:underline inline-flex items-center gap-1">
+                      View details <ArrowRight className="w-3 h-3" />
+                    </Link>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ── HOW TO CONNECT ───────────────────────────────── */}
+      <section className="py-14 sm:py-20 px-4 sm:px-6 border-t border-border bg-card/30">
+        <div className="max-w-5xl mx-auto">
+          <div className="text-center mb-10 sm:mb-12">
+            <h2 className="text-2xl sm:text-3xl font-bold text-foreground mb-3 tracking-tight">How to connect your exchange</h2>
+            <p className="text-sm sm:text-base text-muted-foreground max-w-xl mx-auto">
+              Pick your exchange and follow our step-by-step guide. Most users finish in under 5 minutes.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5 max-w-3xl mx-auto">
+            {[
+              {
+                href: "/how-to-connect",
+                name: "Delta Exchange",
+                tagline: "India & Global · USD-M Perpetuals",
+                steps: ["Create API key with Trading permission", "Whitelist our server IPs", "Paste keys & verify"],
+              },
+              {
+                href: "/how-to-connect-binance",
+                name: "Binance USD-M Futures",
+                tagline: "Global · USDT-margined Futures",
+                steps: ["Activate Futures + create API key", "Whitelist our server IPs", "Enable Reading + Futures only"],
+              },
+            ].map((ex) => (
+              <Link
+                key={ex.name}
+                href={ex.href}
+                className="group border border-border hover:border-primary/40 bg-card rounded-2xl p-5 sm:p-6 transition-colors flex flex-col"
+              >
+                <div className="flex items-center justify-between mb-3">
+                  <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/25 flex items-center justify-center">
+                    <Key className="w-5 h-5 text-primary" />
+                  </div>
+                  <ExternalLink className="w-4 h-4 text-muted-foreground group-hover:text-foreground transition-colors" />
+                </div>
+                <h3 className="text-base font-bold text-foreground mb-1">{ex.name}</h3>
+                <p className="text-xs text-muted-foreground mb-4">{ex.tagline}</p>
+                <ol className="space-y-1.5 mb-4 flex-1">
+                  {ex.steps.map((s, i) => (
+                    <li key={s} className="flex items-start gap-2 text-xs text-muted-foreground">
+                      <span className="w-4 h-4 rounded-full bg-primary/15 text-primary text-[9px] font-bold flex items-center justify-center shrink-0 mt-0.5">{i + 1}</span>
+                      {s}
+                    </li>
+                  ))}
+                </ol>
+                <span className="text-xs font-semibold text-primary inline-flex items-center gap-1 group-hover:gap-1.5 transition-all">
+                  Read full guide <ArrowRight className="w-3 h-3" />
+                </span>
+              </Link>
+            ))}
+          </div>
+
+          <div className="mt-8 max-w-3xl mx-auto flex items-start gap-3 p-4 rounded-xl bg-primary/5 border border-primary/15">
+            <Shield className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              <strong className="text-foreground">100% non-custodial.</strong> Your funds never leave your exchange. We only need <strong>Read</strong> + <strong>Trade</strong> permissions — never <strong>Withdraw</strong>. All keys are encrypted with AES-256 and locked to our server IPs.
+            </p>
           </div>
         </div>
       </section>
