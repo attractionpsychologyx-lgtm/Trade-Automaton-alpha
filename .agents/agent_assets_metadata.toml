@@ -18,3 +18,9 @@ id = "P425CvGVgvy8HURaBkXcM"
 uri = "file://exports/alpharapid-final.tar.gz"
 type = "unspecified"
 title = "ALPHARAPID — Final Source (with email URL fix)"
+
+[[outputs]]
+id = "j3UmN-QzlUH9OFY_5h81m"
+uri = "file://exports/alpharapid-github.tar.gz"
+type = "unspecified"
+title = "ALPHARAPID — Clean GitHub/Railway Repo (428 KB)"
