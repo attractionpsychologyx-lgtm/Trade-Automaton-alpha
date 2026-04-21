@@ -2,9 +2,10 @@ import nodemailer from "nodemailer";
 import { logger } from "./logger";
 import { db, emailSettingsTable, businessSettingsTable } from "@workspace/db";
 
-const APP_URL = process.env.NODE_ENV === "production"
-  ? "https://alpharapid.com"
-  : `http://localhost:${process.env.PORT ?? 3000}`;
+const APP_URL = (process.env.PUBLIC_BASE_URL?.replace(/\/$/, ""))
+  || (process.env.NODE_ENV === "production"
+    ? "https://alpharapid.com"
+    : `http://localhost:${process.env.PORT ?? 3000}`);
 
 export type EmailResult = { sent: boolean; configError?: boolean; message?: string };
 
