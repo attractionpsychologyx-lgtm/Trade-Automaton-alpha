@@ -568,6 +568,27 @@ router.post("/webhook/tradingview/:strategySlug", async (req, res): Promise<void
         })
         .where(eq(strategiesTable.id, strategy.id));
 
+      // Auto-release the mid-trade safety gate. When this signal takes the
+      // strategy flat (newOpen=false, i.e. an explicit exit), every pending
+      // subscriber on this strategy is cleared inside the same lock. The
+      // very next entry signal will then dispatch to them automatically —
+      // no manual "Start now" required in the normal cycle.
+      //
+      // We do NOT execute trades for the just-released subs on THIS exit
+      // signal: there's no position on the exchange to close, and the user
+      // never entered. They join cleanly on the next entry.
+      if (!newOpen) {
+        await tx
+          .update(userStrategiesTable)
+          .set({ pendingEntry: false, pendingReason: null })
+          .where(
+            and(
+              eq(userStrategiesTable.strategyId, strategy.id),
+              eq(userStrategiesTable.pendingEntry, true),
+            ),
+          );
+      }
+
       // Per-account fan-out: each (user, apiKey) pair explicitly subscribed
       // to this strategy gets one order. Pending subs are filtered out
       // here — see the subscribe endpoint for how `pendingEntry` is set.

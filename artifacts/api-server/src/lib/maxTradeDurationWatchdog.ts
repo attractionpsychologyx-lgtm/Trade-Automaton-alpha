@@ -79,6 +79,22 @@ async function forceFlatStrategy(strategyId: number): Promise<void> {
       .set({ hasOpenPosition: false, lastSignalAt: new Date() })
       .where(eq(strategiesTable.id, strategyId));
 
+    // Auto-release the mid-trade safety gate. Mirrors the explicit-exit
+    // path in webhook.ts: when the strategy goes flat — for ANY reason,
+    // including this watchdog timeout — every pending subscriber is
+    // cleared so the next entry signal dispatches to them. Without this,
+    // users who joined mid-trade would stay stuck whenever a position
+    // ended via watchdog instead of an explicit TradingView exit.
+    await tx
+      .update(userStrategiesTable)
+      .set({ pendingEntry: false, pendingReason: null })
+      .where(
+        and(
+          eq(userStrategiesTable.strategyId, strategyId),
+          eq(userStrategiesTable.pendingEntry, true),
+        ),
+      );
+
     // We deliberately do NOT filter by `isSubscribed` or
     // `subscriptionExpiresAt` here — if the user's plan lapsed while they
     // had a position open through this strategy, we still owe them the
