@@ -1,0 +1,56 @@
+# https://alpharapid.com — robots policy
+# We welcome legitimate search-engine indexing of our public marketing pages,
+# but block any authenticated dashboard, admin, and API routes.
+
+User-agent: *
+Allow: /$
+Allow: /our-strategies
+Allow: /how-to-connect
+Allow: /how-to-connect-delta
+Allow: /how-to-connect-binance
+Allow: /blog
+Allow: /blog/
+Allow: /contact
+Allow: /privacy
+Allow: /terms
+Allow: /disclaimer
+Allow: /refund
+Allow: /aml-kyc
+Allow: /cookies
+Allow: /favicon.svg
+Allow: /opengraph.jpg
+
+Disallow: /dashboard
+Disallow: /api-keys
+Disallow: /trading
+Disallow: /strategies
+Disallow: /strategies/
+Disallow: /subscription
+Disallow: /logs/
+Disallow: /accounts/
+Disallow: /admin
+Disallow: /admin/
+Disallow: /api/
+Disallow: /login
+Disallow: /register
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /verify-email
+
+# Block AI scrapers that don't respect robots-txt by default
+User-agent: GPTBot
+Disallow: /
+
+User-agent: ClaudeBot
+Disallow: /
+
+User-agent: anthropic-ai
+Disallow: /
+
+User-agent: CCBot
+Disallow: /
+
+User-agent: Google-Extended
+Disallow: /
+
+Sitemap: https://alpharapid.com/sitemap.xml
