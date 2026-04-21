@@ -89,12 +89,20 @@ function StrategyCard({ s }: { s: PublicStrategy }) {
         </div>
       </div>
 
-      <Link
-        href="/register"
-        className="mt-auto inline-flex items-center justify-center gap-1.5 text-sm font-semibold px-4 py-2.5 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary border border-primary/30 transition-colors"
-      >
-        Subscribe to this strategy <ArrowRight className="w-3.5 h-3.5" />
-      </Link>
+      <div className="mt-auto grid grid-cols-2 gap-2">
+        <Link
+          href={`/strategies/${encodeURIComponent(s.slug)}/preview`}
+          className="inline-flex items-center justify-center gap-1.5 text-sm font-semibold px-3 py-2.5 rounded-lg border border-border hover:border-primary/40 text-foreground transition-colors"
+        >
+          View performance
+        </Link>
+        <Link
+          href="/register"
+          className="inline-flex items-center justify-center gap-1.5 text-sm font-semibold px-3 py-2.5 rounded-lg bg-primary/15 hover:bg-primary/25 text-primary border border-primary/30 transition-colors"
+        >
+          Subscribe <ArrowRight className="w-3.5 h-3.5" />
+        </Link>
+      </div>
     </div>
   );
 }

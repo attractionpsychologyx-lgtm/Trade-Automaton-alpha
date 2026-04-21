@@ -40,6 +40,7 @@ import CookiesPage from "@/pages/cookies";
 import HowToConnectPage from "@/pages/how-to-connect";
 import HowToConnectBinancePage from "@/pages/how-to-connect-binance";
 import PublicStrategiesPage from "@/pages/strategies-public";
+import StrategyPreviewPage from "@/pages/strategy-preview";
 import BlogPage, { BlogPostPage } from "@/pages/blog";
 
 const queryClient = new QueryClient({
@@ -68,6 +69,9 @@ function Router() {
       <Route path="/how-to-connect" component={HowToConnectPage} />
       <Route path="/how-to-connect-binance" component={HowToConnectBinancePage} />
       <Route path="/our-strategies" component={PublicStrategiesPage} />
+      <Route path="/strategies/:slug/preview">
+        {(params) => <StrategyPreviewPage slug={params.slug} />}
+      </Route>
       <Route path="/blog" component={BlogPage} />
       <Route path="/blog/:slug">
         {(params) => <BlogPostPage slug={params.slug} />}

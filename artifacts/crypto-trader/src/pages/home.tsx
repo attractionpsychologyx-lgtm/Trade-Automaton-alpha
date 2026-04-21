@@ -234,8 +234,8 @@ export default function HomePage() {
                       </div>
                     </div>
 
-                    <Link href="/our-strategies" className="mt-auto text-xs text-primary hover:underline inline-flex items-center gap-1">
-                      View details <ArrowRight className="w-3 h-3" />
+                    <Link href={`/strategies/${encodeURIComponent(s.slug)}/preview`} className="mt-auto text-xs text-primary hover:underline inline-flex items-center gap-1">
+                      View performance <ArrowRight className="w-3 h-3" />
                     </Link>
                   </div>
                 );
