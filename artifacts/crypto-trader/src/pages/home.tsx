@@ -172,7 +172,7 @@ export default function HomePage() {
           </h1>
 
           <p className="text-base sm:text-lg text-muted-foreground max-w-xl mx-auto mb-8 sm:mb-10 leading-relaxed">
-            Connect your exchange, pick a strategy, and let ALPHARAPID handle trade execution for you — 24/7.
+            Connect your exchange, choose a strategy, and automate trade execution with full user control.
           </p>
 
           <div className="flex flex-col sm:flex-row gap-3 justify-center max-w-md mx-auto sm:max-w-none">
