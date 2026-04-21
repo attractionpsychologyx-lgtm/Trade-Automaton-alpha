@@ -20,6 +20,8 @@ interface ApiKeyDto {
   exchange: string;
   maskedApiKey: string;
   tradeQuantity: string | null;
+  isPaused: boolean;
+  maxDailyLoss: string | null;
   createdAt: Date;
 }
 
@@ -30,6 +32,8 @@ function toDto(k: typeof apiKeysTable.$inferSelect): ApiKeyDto {
     exchange: k.exchange,
     maskedApiKey: k.maskedApiKey,
     tradeQuantity: k.tradeQuantity,
+    isPaused: k.isPaused,
+    maxDailyLoss: k.maxDailyLoss,
     createdAt: k.createdAt,
   };
 }
@@ -359,6 +363,60 @@ router.post("/api-keys/:id/verify", requireAuth, async (req, res): Promise<void>
   const result = await verifyExchangeKey(apiKey.exchange, decryptedKey, decryptedSecret);
 
   res.json({ valid: result.success, message: result.message, balance: result.balance || null });
+});
+
+/**
+ * Toggle the per-account kill switch. When `isPaused` is true, the webhook
+ * fan-out skips this account entirely until the user un-pauses it.
+ *
+ * Request body: { isPaused: boolean }
+ */
+router.patch("/api-keys/:id/pause", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session.userId!;
+  const id = Number.parseInt(String(req.params.id), 10);
+  if (!Number.isFinite(id) || id <= 0) { res.status(400).json({ error: "Invalid api key id" }); return; }
+  const isPaused = !!(req.body as { isPaused?: unknown })?.isPaused;
+  const [updated] = await db.update(apiKeysTable)
+    .set({ isPaused })
+    .where(and(eq(apiKeysTable.id, id), eq(apiKeysTable.userId, userId)))
+    .returning();
+  if (!updated) { res.status(404).json({ error: "API key not found" }); return; }
+  res.json({ key: toDto(updated) });
+});
+
+/**
+ * Set the per-account daily-loss limit. Once today's realised P&L on this
+ * account dips at or below `-maxDailyLoss`, the webhook fan-out skips this
+ * account until the next UTC day.
+ *
+ * Request body: { maxDailyLoss: number | null }
+ *   - positive number to set a limit (in account currency, USD-equivalent)
+ *   - null or omitted to clear the limit
+ */
+router.patch("/api-keys/:id/risk-limits", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session.userId!;
+  const id = Number.parseInt(String(req.params.id), 10);
+  if (!Number.isFinite(id) || id <= 0) { res.status(400).json({ error: "Invalid api key id" }); return; }
+  const raw = (req.body as { maxDailyLoss?: unknown })?.maxDailyLoss;
+  let value: string | null = null;
+  if (raw !== null && raw !== undefined && raw !== "") {
+    const n = typeof raw === "number" ? raw : Number(raw);
+    if (!Number.isFinite(n) || n <= 0) {
+      res.status(400).json({ error: "Invalid maxDailyLoss", message: "Must be a positive number, or null to clear" });
+      return;
+    }
+    if (n > 1e9) {
+      res.status(400).json({ error: "Invalid maxDailyLoss", message: "Limit is unreasonably large" });
+      return;
+    }
+    value = n.toString();
+  }
+  const [updated] = await db.update(apiKeysTable)
+    .set({ maxDailyLoss: value })
+    .where(and(eq(apiKeysTable.id, id), eq(apiKeysTable.userId, userId)))
+    .returning();
+  if (!updated) { res.status(404).json({ error: "API key not found" }); return; }
+  res.json({ key: toDto(updated) });
 });
 
 router.get("/server-ip", requireAuth, async (_req, res): Promise<void> => {

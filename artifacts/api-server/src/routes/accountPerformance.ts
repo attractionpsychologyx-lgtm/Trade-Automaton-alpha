@@ -319,4 +319,99 @@ router.get("/my/accounts/performance", requireAuth, async (req, res): Promise<vo
   res.json({ userId, accounts });
 });
 
+/**
+ * Lightweight per-account P&L summary for the dashboard hero strip.
+ * Returns today / 7d / 30d / lifetime realised P&L per connected account
+ * — no per-trade rows, no balance polling, just SUM(pnl) windowed by exit time.
+ *
+ * Designed to be cheap so the dashboard can hit it on every page load.
+ */
+router.get("/my/accounts/pnl-summary", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session.userId!;
+
+  const accounts = await db
+    .select({
+      id: apiKeysTable.id,
+      label: apiKeysTable.label,
+      exchange: apiKeysTable.exchange,
+      maskedApiKey: apiKeysTable.maskedApiKey,
+      isPaused: apiKeysTable.isPaused,
+      maxDailyLoss: apiKeysTable.maxDailyLoss,
+    })
+    .from(apiKeysTable)
+    .where(eq(apiKeysTable.userId, userId))
+    .orderBy(apiKeysTable.createdAt);
+
+  if (accounts.length === 0) {
+    res.json({ accounts: [], totals: { today: 0, week: 0, month: 0, lifetime: 0 } });
+    return;
+  }
+
+  const startOfDayUtc = new Date(); startOfDayUtc.setUTCHours(0, 0, 0, 0);
+  const startOf7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  const startOf30d = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+
+  // Pull all closed-trade rows for this user once and bucket in JS.
+  // Cheap up to thousands of rows; trades are heavily indexed by user.
+  const closedTrades = await db
+    .select({
+      apiKeyId: tradesTable.apiKeyId,
+      pnl: tradesTable.pnl,
+      exitAt: tradesTable.exitAt,
+    })
+    .from(tradesTable)
+    .where(and(eq(tradesTable.userId, userId), eq(tradesTable.status, "closed")));
+
+  type Bucket = { today: number; week: number; month: number; lifetime: number; closedTrades: number };
+  const buckets = new Map<number, Bucket>();
+  for (const a of accounts) buckets.set(a.id, { today: 0, week: 0, month: 0, lifetime: 0, closedTrades: 0 });
+
+  let totToday = 0, totWeek = 0, totMonth = 0, totLifetime = 0;
+
+  for (const t of closedTrades) {
+    if (t.apiKeyId == null) continue;
+    const b = buckets.get(t.apiKeyId);
+    if (!b) continue;
+    const pnl = parseFloat(t.pnl ?? "0") || 0;
+    b.lifetime += pnl;
+    b.closedTrades += 1;
+    totLifetime += pnl;
+    if (t.exitAt && t.exitAt >= startOf30d) { b.month += pnl; totMonth += pnl; }
+    if (t.exitAt && t.exitAt >= startOf7d)  { b.week  += pnl; totWeek  += pnl; }
+    if (t.exitAt && t.exitAt >= startOfDayUtc) { b.today += pnl; totToday += pnl; }
+  }
+
+  // Today's loss for kill-switch banner: each account knows whether it's
+  // currently locked out by its own maxDailyLoss limit.
+  res.json({
+    accounts: accounts.map((a) => {
+      const b = buckets.get(a.id) ?? { today: 0, week: 0, month: 0, lifetime: 0, closedTrades: 0 };
+      const limit = a.maxDailyLoss != null ? parseFloat(a.maxDailyLoss) : null;
+      const lockedByLoss = limit != null && Number.isFinite(limit) && limit > 0 && b.today <= -limit;
+      return {
+        id: a.id,
+        label: a.label,
+        exchange: a.exchange,
+        maskedApiKey: a.maskedApiKey,
+        isPaused: a.isPaused,
+        maxDailyLoss: limit,
+        lockedByLoss,
+        today: round2(b.today),
+        week: round2(b.week),
+        month: round2(b.month),
+        lifetime: round2(b.lifetime),
+        closedTrades: b.closedTrades,
+      };
+    }),
+    totals: {
+      today: round2(totToday),
+      week: round2(totWeek),
+      month: round2(totMonth),
+      lifetime: round2(totLifetime),
+    },
+  });
+});
+
+function round2(n: number): number { return Math.round(n * 100) / 100; }
+
 export default router;

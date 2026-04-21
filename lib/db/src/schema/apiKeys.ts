@@ -1,4 +1,4 @@
-import { pgTable, text, serial, timestamp, integer, numeric, index } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, integer, numeric, boolean, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { usersTable } from "./users";
@@ -29,6 +29,15 @@ export const apiKeysTable = pgTable(
     // connected account stores its own final quantity to send per signal.
     // Falls back to the user-level `tradeQuantity` if NULL (legacy rows).
     tradeQuantity: numeric("trade_quantity", { precision: 18, scale: 8 }),
+    // Account-level kill switch. When true, the webhook fan-out skips this
+    // account entirely (no orders are placed). Re-enable from the API Keys
+    // page to resume. Default false so existing accounts keep trading.
+    isPaused: boolean("is_paused").notNull().default(false),
+    // User-set max realised loss for the current calendar day in account
+    // currency (USD-equivalent). Once today's realised P&L on this account
+    // dips at or below `-maxDailyLoss`, the webhook fan-out skips this
+    // account until the next UTC day. NULL = no limit.
+    maxDailyLoss: numeric("max_daily_loss", { precision: 18, scale: 2 }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
   },

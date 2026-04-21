@@ -5,7 +5,7 @@ import { PublicLayout } from "@/components/layout/public-layout";
 import {
   Zap, Shield, ArrowRight, CheckCircle2, Key, Bot,
   ChevronDown, IndianRupee, DollarSign, TrendingUp, TrendingDown,
-  Users, Target, Activity, ExternalLink,
+  Users, Target, Activity, ExternalLink, Star, Quote,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -105,6 +105,48 @@ export default function HomePage() {
 
   const activePlans = plans.filter(p => p.isActive);
 
+  // Live trades ticker — anonymized recent closes across all users.
+  const { data: recentTrades = [] } = useQuery<Array<{
+    id: number; symbol: string; side: string; pnlPct: number | null; exchange: string; closedAt: string;
+  }>>({
+    queryKey: ["public-recent-trades"],
+    queryFn: async () => {
+      const res = await fetch("/api/public/recent-trades");
+      if (!res.ok) return [];
+      return res.json();
+    },
+    refetchInterval: 30_000,
+    staleTime: 15_000,
+  });
+
+  // Real customer testimonials — admin-managed.
+  const { data: testimonials = [] } = useQuery<Array<{
+    id: number; authorName: string; authorTitle: string | null; avatarUrl: string | null;
+    quote: string; rating: number;
+  }>>({
+    queryKey: ["public-testimonials"],
+    queryFn: async () => {
+      const res = await fetch("/api/public/testimonials");
+      if (!res.ok) return [];
+      return res.json();
+    },
+    staleTime: 300_000,
+  });
+
+  // Admin-managed FAQs (with hardcoded fallback for empty DB).
+  const { data: dynamicFaqs = [] } = useQuery<Array<{ id: number; question: string; answer: string }>>({
+    queryKey: ["public-faqs-home"],
+    queryFn: async () => {
+      const res = await fetch("/api/public/faqs");
+      if (!res.ok) return [];
+      return res.json();
+    },
+    staleTime: 300_000,
+  });
+  const faqsToShow = dynamicFaqs.length > 0
+    ? dynamicFaqs.slice(0, 6).map(f => ({ q: f.question, a: f.answer }))
+    : FAQS;
+
   return (
     <PublicLayout>
       {/* ── HERO ─────────────────────────────────────────── */}
@@ -138,6 +180,41 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* ── LIVE TRADES TICKER ───────────────────────────── */}
+      {recentTrades.length > 0 && (
+        <section className="px-4 sm:px-6 -mt-4 mb-2">
+          <div className="max-w-5xl mx-auto">
+            <div className="flex items-center gap-2 mb-2 px-1">
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-green-400" />
+              </span>
+              <span className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium">Live trades</span>
+            </div>
+            <div className="overflow-hidden border border-border rounded-xl bg-card/40 backdrop-blur">
+              <div className="flex animate-marquee whitespace-nowrap py-2.5">
+                {[...recentTrades, ...recentTrades].map((t, i) => {
+                  const positive = (t.pnlPct ?? 0) >= 0;
+                  return (
+                    <div key={`${t.id}-${i}`} className="inline-flex items-center gap-2 px-5 text-xs text-muted-foreground border-r border-border/50 shrink-0">
+                      <span className="font-mono font-semibold text-foreground">{t.symbol}</span>
+                      <span className={cn("uppercase text-[10px] font-bold px-1.5 py-0.5 rounded", t.side === "buy" ? "bg-green-500/15 text-green-400" : "bg-red-500/15 text-red-400")}>{t.side}</span>
+                      {t.pnlPct != null && (
+                        <span className={cn("font-mono font-semibold flex items-center gap-0.5", positive ? "text-green-400" : "text-red-400")}>
+                          {positive ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
+                          {positive ? "+" : ""}{t.pnlPct.toFixed(2)}%
+                        </span>
+                      )}
+                      <span className="text-[10px] text-muted-foreground/70">{t.exchange === "binance_futures" ? "Binance" : "Delta"}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* ── HOW IT WORKS ─────────────────────────────────── */}
       <section className="py-14 sm:py-20 px-4 sm:px-6 border-t border-border">
@@ -418,6 +495,46 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* ── TESTIMONIALS ─────────────────────────────────── */}
+      {testimonials.length > 0 && (
+        <section className="py-14 sm:py-20 px-4 sm:px-6 border-t border-border">
+          <div className="max-w-5xl mx-auto">
+            <div className="text-center mb-10">
+              <h2 className="text-2xl sm:text-3xl font-bold text-foreground mb-2">
+                Loved by traders worldwide
+              </h2>
+              <p className="text-sm text-muted-foreground">Real reviews from real ALPHARAPID users.</p>
+            </div>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+              {testimonials.slice(0, 6).map(t => (
+                <div key={t.id} className="bg-card border border-border rounded-xl p-5 flex flex-col">
+                  <div className="flex items-center gap-0.5 mb-3">
+                    {Array.from({ length: t.rating }).map((_, i) => (
+                      <Star key={i} className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                    ))}
+                  </div>
+                  <Quote className="w-5 h-5 text-primary/40 mb-2" />
+                  <p className="text-sm text-muted-foreground leading-relaxed flex-1">{t.quote}</p>
+                  <div className="flex items-center gap-3 mt-4 pt-4 border-t border-border">
+                    {t.avatarUrl ? (
+                      <img src={t.avatarUrl} alt={t.authorName} className="w-9 h-9 rounded-full object-cover bg-muted" />
+                    ) : (
+                      <div className="w-9 h-9 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center text-primary font-semibold text-sm">
+                        {t.authorName.charAt(0).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-foreground truncate">{t.authorName}</p>
+                      {t.authorTitle && <p className="text-xs text-muted-foreground truncate">{t.authorTitle}</p>}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* ── FAQ ──────────────────────────────────────────── */}
       <section className="py-14 sm:py-20 px-4 sm:px-6 bg-card/30 border-y border-border">
         <div className="max-w-2xl mx-auto">
@@ -425,11 +542,11 @@ export default function HomePage() {
             Frequently asked
           </h2>
           <div className="space-y-3">
-            {FAQS.map(faq => <FaqItem key={faq.q} q={faq.q} a={faq.a} />)}
+            {faqsToShow.map(faq => <FaqItem key={faq.q} q={faq.q} a={faq.a} />)}
           </div>
           <p className="text-center text-sm text-muted-foreground mt-8">
-            Need more help?{" "}
-            <Link href="/contact" className="text-primary hover:underline">Contact us →</Link>
+            See all answers on our <Link href="/faq" className="text-primary hover:underline">FAQ page</Link>
+            {" "}or <Link href="/contact" className="text-primary hover:underline">contact us</Link>.
           </p>
         </div>
       </section>

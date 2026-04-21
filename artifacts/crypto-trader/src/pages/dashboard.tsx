@@ -479,6 +479,84 @@ function EmailVerificationBanner() {
   );
 }
 
+interface AccountPnlSummaryRow {
+  accountId: number;
+  accountLabel: string;
+  exchange: string;
+  today: number;
+  last7d: number;
+  last30d: number;
+  lifetime: number;
+}
+interface AccountPnlSummaryResponse { accounts: AccountPnlSummaryRow[] }
+
+function PnlCell({ value }: { value: number | string | null | undefined }) {
+  const num = typeof value === "number" ? value : Number(value ?? 0);
+  const safe = Number.isFinite(num) ? num : 0;
+  const positive = safe >= 0;
+  return (
+    <span className={cn("font-mono text-xs font-semibold", positive ? "text-green-400" : "text-red-400")}>
+      {positive ? "+" : ""}{safe.toFixed(2)}
+    </span>
+  );
+}
+
+function AccountPnlSummary() {
+  const { data, isLoading } = useQuery<AccountPnlSummaryResponse>({
+    queryKey: ["my-accounts-pnl-summary"],
+    queryFn: async () => {
+      const res = await fetch("/api/my/accounts/pnl-summary", { credentials: "include" });
+      if (!res.ok) throw new Error("Failed");
+      return res.json() as Promise<AccountPnlSummaryResponse>;
+    },
+    staleTime: 60_000,
+    refetchInterval: 120_000,
+    refetchOnWindowFocus: false,
+  });
+
+  if (isLoading || !data || data.accounts.length === 0) return null;
+
+  return (
+    <div className="bg-card border border-border rounded-lg overflow-hidden mb-5">
+      <div className="px-4 py-2.5 border-b border-border flex items-center justify-between">
+        <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Per-account P&amp;L</h3>
+        <span className="text-[10px] text-muted-foreground">Realised, USD</span>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="bg-muted/20">
+            <tr className="text-[10px] uppercase tracking-wider text-muted-foreground">
+              <th className="text-left font-medium px-4 py-2">Account</th>
+              <th className="text-right font-medium px-3 py-2">Today</th>
+              <th className="text-right font-medium px-3 py-2">7d</th>
+              <th className="text-right font-medium px-3 py-2">30d</th>
+              <th className="text-right font-medium px-4 py-2">Lifetime</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {data.accounts.map(a => (
+              <tr key={a.accountId} className="hover:bg-muted/10">
+                <td className="px-4 py-2.5">
+                  <Link href={`/accounts/${a.accountId}/performance`}>
+                    <div className="flex items-center gap-2 cursor-pointer">
+                      <span className="text-sm font-medium text-foreground hover:text-primary truncate">{a.accountLabel}</span>
+                      <span className="text-[10px] text-muted-foreground uppercase">{a.exchange.replace("_futures", "")}</span>
+                    </div>
+                  </Link>
+                </td>
+                <td className="text-right px-3 py-2.5"><PnlCell value={a.today} /></td>
+                <td className="text-right px-3 py-2.5"><PnlCell value={a.last7d} /></td>
+                <td className="text-right px-3 py-2.5"><PnlCell value={a.last30d} /></td>
+                <td className="text-right px-4 py-2.5"><PnlCell value={a.lifetime} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 export default function DashboardPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -530,6 +608,7 @@ export default function DashboardPage() {
         <EmailVerificationBanner />
 
         <MyAccountsSpotlight />
+        <AccountPnlSummary />
 
         <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-5 gap-3 mb-5">
           <div className="col-span-2 lg:col-span-2">

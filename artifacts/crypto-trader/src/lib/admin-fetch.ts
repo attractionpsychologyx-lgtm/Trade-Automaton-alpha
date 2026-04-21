@@ -57,7 +57,95 @@ export const adminApi = {
     adminFetch<{ success: boolean; message: string }>("/admin/email-settings/test", { method: "POST", body: JSON.stringify({ to }) }),
   getUserAccounts: (userId: number) =>
     adminFetch<UserAccountsResponse>(`/admin/users/${userId}/accounts`),
+
+  // ── Blog ────────────────────────────────────────────────────────────────
+  getBlogPosts: () => adminFetch<BlogPost[]>("/admin/blog"),
+  createBlogPost: (data: BlogPostInput) =>
+    adminFetch<BlogPost>("/admin/blog", { method: "POST", body: JSON.stringify(data) }),
+  updateBlogPost: (id: number, data: Partial<BlogPostInput>) =>
+    adminFetch<BlogPost>(`/admin/blog/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  deleteBlogPost: (id: number) =>
+    adminFetch<{ success: boolean }>(`/admin/blog/${id}`, { method: "DELETE" }),
+
+  // ── Testimonials ────────────────────────────────────────────────────────
+  getTestimonials: () => adminFetch<Testimonial[]>("/admin/testimonials"),
+  createTestimonial: (data: TestimonialInput) =>
+    adminFetch<Testimonial>("/admin/testimonials", { method: "POST", body: JSON.stringify(data) }),
+  updateTestimonial: (id: number, data: Partial<TestimonialInput>) =>
+    adminFetch<Testimonial>(`/admin/testimonials/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  deleteTestimonial: (id: number) =>
+    adminFetch<{ success: boolean }>(`/admin/testimonials/${id}`, { method: "DELETE" }),
+
+  // ── FAQs ────────────────────────────────────────────────────────────────
+  getFaqs: () => adminFetch<Faq[]>("/admin/faqs"),
+  createFaq: (data: FaqInput) =>
+    adminFetch<Faq>("/admin/faqs", { method: "POST", body: JSON.stringify(data) }),
+  updateFaq: (id: number, data: Partial<FaqInput>) =>
+    adminFetch<Faq>(`/admin/faqs/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  deleteFaq: (id: number) =>
+    adminFetch<{ success: boolean }>(`/admin/faqs/${id}`, { method: "DELETE" }),
 };
+
+export interface BlogPost {
+  id: number;
+  slug: string;
+  title: string;
+  excerpt: string | null;
+  content: string;
+  coverImageUrl: string | null;
+  authorName: string | null;
+  isPublished: boolean;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface BlogPostInput {
+  slug: string;
+  title: string;
+  excerpt?: string | null;
+  content: string;
+  coverImageUrl?: string | null;
+  authorName?: string | null;
+  isPublished?: boolean;
+}
+
+export interface Testimonial {
+  id: number;
+  authorName: string;
+  authorTitle: string | null;
+  avatarUrl: string | null;
+  quote: string;
+  rating: number;
+  isPublished: boolean;
+  sortOrder: number;
+  createdAt: string;
+}
+export interface TestimonialInput {
+  authorName: string;
+  authorTitle?: string | null;
+  avatarUrl?: string | null;
+  quote: string;
+  rating?: number;
+  isPublished?: boolean;
+  sortOrder?: number;
+}
+
+export interface Faq {
+  id: number;
+  category: string | null;
+  question: string;
+  answer: string;
+  isPublished: boolean;
+  sortOrder: number;
+  createdAt: string;
+}
+export interface FaqInput {
+  category?: string | null;
+  question: string;
+  answer: string;
+  isPublished?: boolean;
+  sortOrder?: number;
+}
 
 export interface AdminAccountMonthly {
   month: string;

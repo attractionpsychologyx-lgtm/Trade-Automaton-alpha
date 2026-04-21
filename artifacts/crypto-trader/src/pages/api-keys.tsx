@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AppLayout } from "@/components/layout/app-layout";
-import { Key, Shield, Trash2, CheckCircle2, XCircle, ExternalLink, Copy, Check, Info, RefreshCw, Plus } from "lucide-react";
+import { Key, Shield, Trash2, CheckCircle2, XCircle, ExternalLink, Copy, Check, Info, RefreshCw, Plus, Pause, Play, AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface ServerIPs { ipv4?: string; ipv6?: string; }
@@ -12,6 +12,8 @@ interface ApiKeyDto {
   exchange: string;
   maskedApiKey: string;
   tradeQuantity: string | null;
+  isPaused?: boolean;
+  maxDailyLoss?: string | null;
   createdAt: string;
 }
 
@@ -284,6 +286,109 @@ function ConnectInstructions({ exchange }: { exchange: "delta_exchange" | "binan
   );
 }
 
+/**
+ * Per-account safety controls: kill-switch (pause) + max daily loss.
+ * Both are wired to PATCH endpoints that the webhook gate respects on
+ * every incoming TradingView signal.
+ */
+function RiskControls({ apiKey, onChanged }: { apiKey: ApiKeyDto; onChanged: () => void }) {
+  const isPaused = !!apiKey.isPaused;
+  const [lossDraft, setLossDraft] = useState<string>(apiKey.maxDailyLoss ?? "");
+  const [savedFlash, setSavedFlash] = useState<"" | "pause" | "loss">("");
+  const [err, setErr] = useState("");
+
+  const pause = useMutation({
+    mutationFn: (next: boolean) =>
+      apiFetch<{ key: ApiKeyDto }>(`/api-keys/${apiKey.id}/pause`, {
+        method: "PATCH",
+        body: JSON.stringify({ isPaused: next }),
+      }),
+    onSuccess: () => { setSavedFlash("pause"); setTimeout(() => setSavedFlash(""), 1500); onChanged(); },
+    onError: (e: Error) => setErr(e.message),
+  });
+
+  const saveLoss = useMutation({
+    mutationFn: (raw: string) => {
+      const trimmed = raw.trim();
+      const n = trimmed === "" ? null : Number(trimmed);
+      if (n !== null && (!Number.isFinite(n) || n <= 0)) throw new Error("Enter a positive number, or leave blank to clear.");
+      return apiFetch<{ key: ApiKeyDto }>(`/api-keys/${apiKey.id}/risk-limits`, {
+        method: "PATCH",
+        body: JSON.stringify({ maxDailyLoss: n }),
+      });
+    },
+    onSuccess: (data) => {
+      setLossDraft(data.key.maxDailyLoss ?? "");
+      setErr(""); setSavedFlash("loss"); setTimeout(() => setSavedFlash(""), 1500);
+      onChanged();
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
+
+  const lossDirty = (apiKey.maxDailyLoss ?? "") !== lossDraft.trim();
+
+  return (
+    <div className="mt-3 pt-3 border-t border-border space-y-3">
+      {/* Kill switch */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Account status</p>
+          <p className={cn("text-xs mt-0.5", isPaused ? "text-amber-400" : "text-green-400")}>
+            {isPaused
+              ? "Paused — incoming signals are skipped on this account"
+              : "Active — signals execute automatically"}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => { setErr(""); pause.mutate(!isPaused); }}
+          disabled={pause.isPending}
+          className={cn(
+            "flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded border transition-colors disabled:opacity-50",
+            isPaused
+              ? "bg-green-500/10 text-green-400 border-green-500/30 hover:bg-green-500/15"
+              : "bg-amber-500/10 text-amber-400 border-amber-500/30 hover:bg-amber-500/15",
+          )}
+          title={isPaused ? "Resume trading" : "Pause this account"}
+        >
+          {isPaused ? <><Play className="w-3 h-3" /> Resume</> : <><Pause className="w-3 h-3" /> Pause</>}
+        </button>
+      </div>
+
+      {/* Max daily loss */}
+      <div>
+        <label className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider mb-1.5 flex items-center gap-1">
+          <AlertTriangle className="w-3 h-3" /> Max daily loss
+        </label>
+        <div className="flex items-center gap-2">
+          <input
+            type="number"
+            min="0"
+            step="any"
+            value={lossDraft}
+            onChange={(e) => { setLossDraft(e.target.value); setErr(""); }}
+            placeholder="No limit"
+            className="flex-1 px-3 py-1.5 bg-background border border-input rounded text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-1 focus:ring-ring font-mono"
+          />
+          <button
+            type="button"
+            onClick={() => saveLoss.mutate(lossDraft)}
+            disabled={!lossDirty || saveLoss.isPending}
+            className="px-3 py-1.5 bg-primary text-primary-foreground text-xs font-medium rounded hover:opacity-90 transition-opacity disabled:opacity-40"
+          >
+            {saveLoss.isPending ? "Saving…" : "Save"}
+          </button>
+        </div>
+        <p className="text-[10px] text-muted-foreground mt-1">
+          When today's realised P&amp;L on this account drops by this amount, new signals are auto-skipped until tomorrow (UTC).
+        </p>
+        {err && <p className="text-[11px] text-destructive mt-1">{err}</p>}
+        {savedFlash && <p className="text-[11px] text-green-400 mt-1">Saved.</p>}
+      </div>
+    </div>
+  );
+}
+
 function AccountCard({ apiKey, onChanged }: { apiKey: ApiKeyDto; onChanged: () => void }) {
   const [verifyResult, setVerifyResult] = useState<VerifyResult | null>(null);
   // Local draft for the per-account quantity input. Initialised from props
@@ -447,6 +552,8 @@ function AccountCard({ apiKey, onChanged }: { apiKey: ApiKeyDto; onChanged: () =
           </div>
         )}
       </div>
+
+      <RiskControls apiKey={apiKey} onChanged={onChanged} />
 
       {verifyResult && (
         <div className={cn(

@@ -7,3 +7,6 @@ export * from "./strategySettings";
 export * from "./strategies";
 export * from "./notifications";
 export * from "./trades";
+export * from "./blogPosts";
+export * from "./testimonials";
+export * from "./faqs";

@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq, and, or, gt, isNull, sql } from "drizzle-orm";
-import { db, usersTable, apiKeysTable, tradeLogsTable, webhookLogsTable, strategiesTable, userStrategiesTable } from "@workspace/db";
+import { db, usersTable, apiKeysTable, tradeLogsTable, webhookLogsTable, strategiesTable, userStrategiesTable, tradesTable } from "@workspace/db";
 import { TradingViewWebhookBody } from "@workspace/api-zod";
 import { decrypt } from "../lib/crypto";
 import { placeExchangeOrder, resolveSymbolForExchange } from "../lib/exchanges";
@@ -196,6 +196,45 @@ async function executeTradesForUsers(
 
   const tradePromises = activeUsers.map(async ({ user, apiKey }) => {
     const userT0 = Date.now();
+
+    // ── Account-level safety gates ──────────────────────────────────────────
+    // 1) Kill switch: account is paused by the user → skip entirely.
+    // 2) Max-daily-loss: today's realised P&L on this account is at or
+    //    below `-maxDailyLoss` → skip until the next UTC day.
+    // Both are silent skips (no failed-trade row) so the user's logs aren't
+    // spammed with one error per signal while paused.
+    if (apiKey.isPaused) {
+      logger.info({ userId: user.id, apiKeyId: apiKey.id }, "Account is paused; skipping trade");
+      return;
+    }
+    if (apiKey.maxDailyLoss != null) {
+      const limit = parseFloat(apiKey.maxDailyLoss);
+      if (Number.isFinite(limit) && limit > 0) {
+        const startOfDayUtc = new Date();
+        startOfDayUtc.setUTCHours(0, 0, 0, 0);
+        try {
+          const [{ pnl: todayPnlRaw }] = await db
+            .select({ pnl: sql<string | null>`COALESCE(SUM(${tradesTable.pnl}), 0)` })
+            .from(tradesTable)
+            .where(and(
+              eq(tradesTable.apiKeyId, apiKey.id),
+              eq(tradesTable.status, "closed"),
+              gt(tradesTable.exitAt, startOfDayUtc),
+            ));
+          const todayPnl = parseFloat(todayPnlRaw ?? "0") || 0;
+          if (todayPnl <= -limit) {
+            logger.warn({ userId: user.id, apiKeyId: apiKey.id, todayPnl, limit },
+              "Daily loss limit reached; skipping trade");
+            return;
+          }
+        } catch (err) {
+          // If the daily-P&L lookup fails, fail OPEN (don't block the trade)
+          // and log — better to execute than to silently miss signals because
+          // of an unrelated DB hiccup.
+          logger.warn({ err, apiKeyId: apiKey.id }, "Daily-loss check failed; allowing trade");
+        }
+      }
+    }
 
     // Resolve which symbol to send for THIS user's connected exchange.
     // For strategy-bound webhooks, a Binance key uses `strategy.binanceSymbol`

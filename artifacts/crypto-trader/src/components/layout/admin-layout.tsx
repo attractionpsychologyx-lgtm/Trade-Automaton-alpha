@@ -13,6 +13,9 @@ import {
   Mail,
   Receipt,
   Tag,
+  FileText,
+  MessageSquareQuote,
+  HelpCircle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -25,6 +28,9 @@ const navItems = [
   { href: "/admin/email", label: "Email", icon: Mail },
   { href: "/admin/billing", label: "Billing", icon: Receipt },
   { href: "/admin/coupons", label: "Coupons", icon: Tag },
+  { href: "/admin/blog", label: "Blog", icon: FileText },
+  { href: "/admin/testimonials", label: "Testimonials", icon: MessageSquareQuote },
+  { href: "/admin/faqs", label: "FAQs", icon: HelpCircle },
 ];
 
 function AdminSidebar() {
