@@ -179,9 +179,16 @@ export default function HomePage() {
             <Link href="/register" className="inline-flex items-center justify-center gap-2 px-7 py-3.5 bg-primary hover:bg-primary/90 text-primary-foreground text-base font-semibold rounded-xl transition-colors shadow-xl shadow-primary/30">
               Get started free <ArrowRight className="w-4 h-4" />
             </Link>
-            <Link href="#pricing" className="inline-flex items-center justify-center gap-2 px-7 py-3.5 border border-border text-muted-foreground hover:text-foreground hover:border-foreground/30 text-base font-medium rounded-xl transition-colors">
+            <a
+              href="#pricing"
+              onClick={(e) => {
+                e.preventDefault();
+                document.getElementById("pricing")?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
+              className="inline-flex items-center justify-center gap-2 px-7 py-3.5 border border-border text-muted-foreground hover:text-foreground hover:border-foreground/30 text-base font-medium rounded-xl transition-colors"
+            >
               See pricing
-            </Link>
+            </a>
           </div>
         </div>
       </section>

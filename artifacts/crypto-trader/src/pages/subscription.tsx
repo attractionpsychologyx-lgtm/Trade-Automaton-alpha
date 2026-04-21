@@ -279,12 +279,22 @@ function PaymentModal({
     staleTime: 60_000,
   });
 
-  const onlineGateways = enabledGateways;
+  // Currency-aware gateway gating:
+  //  • INR  → only Indian gateways (Razorpay/UPI etc. — category "india")
+  //  • USD  → PayPal/Stripe (category "online") + crypto gateways (category "crypto")
+  // This prevents users picking PayPal for an INR invoice or Razorpay for a USD invoice.
+  const onlineGateways = enabledGateways.filter(g =>
+    currency === "inr"
+      ? g.category === "india"
+      : g.category === "crypto" || g.category === "online"
+  );
   const selectedGateway = onlineGateways.find(g => g.name === gateway);
 
-  // Auto-select first gateway when list loads
+  // Auto-select first gateway when list loads OR when currency changes and the
+  // previously selected gateway is no longer valid for the new currency.
   useEffect(() => {
-    if (onlineGateways.length > 0 && !gateway) {
+    if (onlineGateways.length === 0) return;
+    if (!gateway || !onlineGateways.some(g => g.name === gateway)) {
       setGateway(onlineGateways[0].name);
     }
   }, [onlineGateways, gateway]);
