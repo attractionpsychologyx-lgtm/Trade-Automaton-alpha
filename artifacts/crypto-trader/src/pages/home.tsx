@@ -107,13 +107,14 @@ export default function HomePage() {
 
   // Live trades ticker — anonymized recent closes across all users.
   const { data: recentTrades = [] } = useQuery<Array<{
-    id: number; symbol: string; side: string; pnlPct: number | null; exchange: string; closedAt: string;
+    id: number; symbol: string; side: string; pnlPercent: number | null; exchange: string; closedAt: string;
   }>>({
     queryKey: ["public-recent-trades"],
     queryFn: async () => {
       const res = await fetch("/api/public/recent-trades");
       if (!res.ok) return [];
-      return res.json();
+      const j = await res.json();
+      return Array.isArray(j) ? j : (j?.trades ?? []);
     },
     refetchInterval: 30_000,
     staleTime: 15_000,
@@ -121,14 +122,15 @@ export default function HomePage() {
 
   // Real customer testimonials — admin-managed.
   const { data: testimonials = [] } = useQuery<Array<{
-    id: number; authorName: string; authorTitle: string | null; avatarUrl: string | null;
-    quote: string; rating: number;
+    id: number; name: string; location: string | null; avatarUrl: string | null;
+    message: string; rating: number; profitAmount: string | null;
   }>>({
     queryKey: ["public-testimonials"],
     queryFn: async () => {
       const res = await fetch("/api/public/testimonials");
       if (!res.ok) return [];
-      return res.json();
+      const j = await res.json();
+      return Array.isArray(j) ? j : (j?.testimonials ?? []);
     },
     staleTime: 300_000,
   });
@@ -139,7 +141,8 @@ export default function HomePage() {
     queryFn: async () => {
       const res = await fetch("/api/public/faqs");
       if (!res.ok) return [];
-      return res.json();
+      const j = await res.json();
+      return Array.isArray(j) ? j : (j?.faqs ?? []);
     },
     staleTime: 300_000,
   });
@@ -195,15 +198,16 @@ export default function HomePage() {
             <div className="overflow-hidden border border-border rounded-xl bg-card/40 backdrop-blur">
               <div className="flex animate-marquee whitespace-nowrap py-2.5">
                 {[...recentTrades, ...recentTrades].map((t, i) => {
-                  const positive = (t.pnlPct ?? 0) >= 0;
+                  const pct = t.pnlPercent != null ? Number(t.pnlPercent) : null;
+                  const positive = (pct ?? 0) >= 0;
                   return (
                     <div key={`${t.id}-${i}`} className="inline-flex items-center gap-2 px-5 text-xs text-muted-foreground border-r border-border/50 shrink-0">
                       <span className="font-mono font-semibold text-foreground">{t.symbol}</span>
                       <span className={cn("uppercase text-[10px] font-bold px-1.5 py-0.5 rounded", t.side === "buy" ? "bg-green-500/15 text-green-400" : "bg-red-500/15 text-red-400")}>{t.side}</span>
-                      {t.pnlPct != null && (
+                      {pct != null && Number.isFinite(pct) && (
                         <span className={cn("font-mono font-semibold flex items-center gap-0.5", positive ? "text-green-400" : "text-red-400")}>
                           {positive ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
-                          {positive ? "+" : ""}{t.pnlPct.toFixed(2)}%
+                          {positive ? "+" : ""}{pct.toFixed(2)}%
                         </span>
                       )}
                       <span className="text-[10px] text-muted-foreground/70">{t.exchange === "binance_futures" ? "Binance" : "Delta"}</span>
@@ -506,30 +510,40 @@ export default function HomePage() {
               <p className="text-sm text-muted-foreground">Real reviews from real ALPHARAPID users.</p>
             </div>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-              {testimonials.slice(0, 6).map(t => (
-                <div key={t.id} className="bg-card border border-border rounded-xl p-5 flex flex-col">
-                  <div className="flex items-center gap-0.5 mb-3">
-                    {Array.from({ length: t.rating }).map((_, i) => (
-                      <Star key={i} className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                    ))}
-                  </div>
-                  <Quote className="w-5 h-5 text-primary/40 mb-2" />
-                  <p className="text-sm text-muted-foreground leading-relaxed flex-1">{t.quote}</p>
-                  <div className="flex items-center gap-3 mt-4 pt-4 border-t border-border">
-                    {t.avatarUrl ? (
-                      <img src={t.avatarUrl} alt={t.authorName} className="w-9 h-9 rounded-full object-cover bg-muted" />
-                    ) : (
-                      <div className="w-9 h-9 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center text-primary font-semibold text-sm">
-                        {t.authorName.charAt(0).toUpperCase()}
+              {testimonials.slice(0, 6).map(t => {
+                const profit = t.profitAmount != null ? Number(t.profitAmount) : null;
+                return (
+                  <div key={t.id} className="bg-card border border-border rounded-xl p-5 flex flex-col">
+                    <div className="flex items-center justify-between mb-3">
+                      <div className="flex items-center gap-0.5">
+                        {Array.from({ length: t.rating }).map((_, i) => (
+                          <Star key={i} className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                        ))}
                       </div>
-                    )}
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-foreground truncate">{t.authorName}</p>
-                      {t.authorTitle && <p className="text-xs text-muted-foreground truncate">{t.authorTitle}</p>}
+                      {profit != null && Number.isFinite(profit) && profit > 0 && (
+                        <span className="text-[11px] font-mono font-semibold text-green-400 bg-green-500/10 border border-green-500/20 px-2 py-0.5 rounded">
+                          +${profit.toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+                    <Quote className="w-5 h-5 text-primary/40 mb-2" />
+                    <p className="text-sm text-muted-foreground leading-relaxed flex-1">{t.message}</p>
+                    <div className="flex items-center gap-3 mt-4 pt-4 border-t border-border">
+                      {t.avatarUrl ? (
+                        <img src={t.avatarUrl} alt={t.name} className="w-9 h-9 rounded-full object-cover bg-muted" />
+                      ) : (
+                        <div className="w-9 h-9 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center text-primary font-semibold text-sm">
+                          {t.name.charAt(0).toUpperCase()}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-foreground truncate">{t.name}</p>
+                        {t.location && <p className="text-xs text-muted-foreground truncate">{t.location}</p>}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </section>

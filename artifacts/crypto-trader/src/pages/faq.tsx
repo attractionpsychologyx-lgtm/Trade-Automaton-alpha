@@ -38,7 +38,8 @@ export default function FaqPage() {
     queryFn: async () => {
       const res = await fetch("/api/public/faqs");
       if (!res.ok) throw new Error("Failed to load FAQs");
-      return res.json();
+      const j = await res.json();
+      return Array.isArray(j) ? j : (j?.faqs ?? []);
     },
     staleTime: 300_000,
   });
