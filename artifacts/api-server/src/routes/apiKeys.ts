@@ -19,6 +19,7 @@ interface ApiKeyDto {
   label: string | null;
   exchange: string;
   maskedApiKey: string;
+  tradeQuantity: string | null;
   createdAt: Date;
 }
 
@@ -28,8 +29,28 @@ function toDto(k: typeof apiKeysTable.$inferSelect): ApiKeyDto {
     label: k.label,
     exchange: k.exchange,
     maskedApiKey: k.maskedApiKey,
+    tradeQuantity: k.tradeQuantity,
     createdAt: k.createdAt,
   };
+}
+
+/**
+ * Validate and normalise a per-account quantity submitted by the user.
+ * Returns a numeric string suitable for the numeric(18,8) column, or null
+ * if the field was omitted (caller can leave the column NULL to fall back
+ * to the user-level default).
+ */
+function parseTradeQuantity(raw: unknown): { value: string | null; error?: string } {
+  if (raw === undefined || raw === null || raw === "") return { value: null };
+  const n = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(n) || n <= 0) {
+    return { value: null, error: "Trade quantity must be a positive number" };
+  }
+  if (n > 1e9) {
+    return { value: null, error: "Trade quantity is unreasonably large" };
+  }
+  // Trim trailing zeros to keep the stored representation tidy.
+  return { value: n.toString() };
 }
 
 // ─── Legacy single-key endpoints (kept for backwards compatibility with the
@@ -173,6 +194,14 @@ router.post("/api-keys/add", requireAuth, async (req, res): Promise<void> => {
   const labelRaw = (req.body as { label?: unknown }).label;
   const label = typeof labelRaw === "string" && labelRaw.trim() !== "" ? labelRaw.trim().slice(0, 50) : null;
 
+  // Per-account quantity is optional on create — if omitted, the column
+  // stays NULL and the webhook falls back to the user-level default.
+  const qtyParse = parseTradeQuantity((req.body as { tradeQuantity?: unknown }).tradeQuantity);
+  if (qtyParse.error) {
+    res.status(400).json({ error: "Invalid trade quantity", message: qtyParse.error });
+    return;
+  }
+
   const maskedNew = maskApiKey(apiKey);
 
   try {
@@ -206,6 +235,7 @@ router.post("/api-keys/add", requireAuth, async (req, res): Promise<void> => {
           encryptedApiSecret: encrypt(apiSecret),
           maskedApiKey: maskedNew,
           exchange: exchange || "delta_exchange",
+          tradeQuantity: qtyParse.value,
         })
         .returning();
       return { row, used: existing.length + 1 };
@@ -231,6 +261,55 @@ router.post("/api-keys/add", requireAuth, async (req, res): Promise<void> => {
     }
     throw err;
   }
+});
+
+/**
+ * Update editable fields on a connected exchange account. Right now only
+ * `tradeQuantity` and `label` are mutable — the API key/secret are immutable
+ * (delete + re-add to rotate). Quantity may be set to null/empty to clear
+ * the per-account override and fall back to the user-level default.
+ */
+router.patch("/api-keys/:id", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session.userId!;
+  const id = Number.parseInt(req.params.id, 10);
+  if (!Number.isFinite(id) || id <= 0) {
+    res.status(400).json({ error: "Invalid api key id" });
+    return;
+  }
+
+  const body = (req.body ?? {}) as { tradeQuantity?: unknown; label?: unknown };
+  const updates: Partial<typeof apiKeysTable.$inferInsert> = {};
+
+  if ("tradeQuantity" in body) {
+    const qtyParse = parseTradeQuantity(body.tradeQuantity);
+    if (qtyParse.error) {
+      res.status(400).json({ error: "Invalid trade quantity", message: qtyParse.error });
+      return;
+    }
+    updates.tradeQuantity = qtyParse.value;
+  }
+  if ("label" in body) {
+    const labelRaw = body.label;
+    updates.label = typeof labelRaw === "string" && labelRaw.trim() !== "" ? labelRaw.trim().slice(0, 50) : null;
+  }
+
+  if (Object.keys(updates).length === 0) {
+    res.status(400).json({ error: "No editable fields supplied" });
+    return;
+  }
+
+  const [updated] = await db
+    .update(apiKeysTable)
+    .set(updates)
+    .where(and(eq(apiKeysTable.id, id), eq(apiKeysTable.userId, userId)))
+    .returning();
+
+  if (!updated) {
+    res.status(404).json({ error: "API key not found" });
+    return;
+  }
+
+  res.json({ key: toDto(updated) });
 });
 
 /** Delete a specific connected exchange account (must belong to caller). */

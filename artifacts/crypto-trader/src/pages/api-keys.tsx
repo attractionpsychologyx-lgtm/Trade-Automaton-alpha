@@ -11,7 +11,18 @@ interface ApiKeyDto {
   label: string | null;
   exchange: string;
   maskedApiKey: string;
+  tradeQuantity: string | null;
   createdAt: string;
+}
+
+function quantityHint(exchange: string): string {
+  return exchange === "binance_futures"
+    ? "Base asset units (e.g. 0.01 BTC, 0.5 ETH)"
+    : "Number of contracts (e.g. 1, 5, 10)";
+}
+
+function quantityPlaceholder(exchange: string): string {
+  return exchange === "binance_futures" ? "0.01" : "1";
 }
 
 interface ListResponse {
@@ -63,8 +74,15 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-function AccountCard({ apiKey, onDeleted }: { apiKey: ApiKeyDto; onDeleted: () => void }) {
+function AccountCard({ apiKey, onChanged }: { apiKey: ApiKeyDto; onChanged: () => void }) {
   const [verifyResult, setVerifyResult] = useState<VerifyResult | null>(null);
+  // Local draft for the per-account quantity input. Initialised from props
+  // and reset to the latest server value after every successful save so we
+  // never display stale text after a refetch.
+  const [qtyDraft, setQtyDraft] = useState<string>(apiKey.tradeQuantity ?? "");
+  const [qtySaved, setQtySaved] = useState(false);
+  const [qtyError, setQtyError] = useState("");
+
   const verify = useMutation({
     mutationFn: () => apiFetch<VerifyResult>(`/api-keys/${apiKey.id}/verify`, { method: "POST" }),
     onSuccess: (data) => setVerifyResult(data),
@@ -72,8 +90,43 @@ function AccountCard({ apiKey, onDeleted }: { apiKey: ApiKeyDto; onDeleted: () =
   });
   const del = useMutation({
     mutationFn: () => apiFetch(`/api-keys/${apiKey.id}`, { method: "DELETE" }),
-    onSuccess: onDeleted,
+    onSuccess: onChanged,
   });
+  const updateQty = useMutation({
+    mutationFn: (tradeQuantity: string | null) =>
+      apiFetch<{ key: ApiKeyDto }>(`/api-keys/${apiKey.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ tradeQuantity }),
+      }),
+    onSuccess: (data) => {
+      setQtyDraft(data.key.tradeQuantity ?? "");
+      setQtyError("");
+      setQtySaved(true);
+      setTimeout(() => setQtySaved(false), 2000);
+      onChanged();
+    },
+    onError: (err: Error) => setQtyError(err.message),
+  });
+
+  const trimmed = qtyDraft.trim();
+  const parsed = trimmed === "" ? null : Number(trimmed);
+  const qtyInvalid = trimmed !== "" && (!Number.isFinite(parsed) || (parsed as number) <= 0);
+  const qtyDirty = (apiKey.tradeQuantity ?? "") !== trimmed;
+
+  const handleQtySave = () => {
+    if (qtyInvalid) return;
+    setQtyError("");
+    updateQty.mutate(trimmed === "" ? null : (parsed as number).toString());
+  };
+
+  const stepFor = (exchange: string) => (exchange === "binance_futures" ? 0.001 : 1);
+  const adjust = (delta: number) => {
+    const cur = Number(trimmed) || 0;
+    const next = Math.max(0, cur + delta);
+    // Clean up float drift to at most 8 dp for binance, integer for delta.
+    const cleaned = apiKey.exchange === "binance_futures" ? Number(next.toFixed(8)).toString() : Math.round(next).toString();
+    setQtyDraft(cleaned);
+  };
 
   return (
     <div className="bg-card border border-border rounded-lg p-4">
@@ -118,6 +171,57 @@ function AccountCard({ apiKey, onDeleted }: { apiKey: ApiKeyDto; onDeleted: () =
         </div>
       </div>
 
+      {/* Per-account trade quantity — different funds per account, different units per exchange */}
+      <div className="mt-3 pt-3 border-t border-border">
+        <label className="block text-[11px] font-medium text-muted-foreground uppercase tracking-wider mb-1.5">
+          Quantity per signal
+        </label>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => adjust(-stepFor(apiKey.exchange))}
+            className="w-8 h-8 flex items-center justify-center border border-border rounded text-foreground hover:bg-muted transition-colors"
+            aria-label="Decrease quantity"
+          >
+            −
+          </button>
+          <input
+            type="number"
+            min="0"
+            step={stepFor(apiKey.exchange)}
+            value={qtyDraft}
+            onChange={(e) => { setQtyDraft(e.target.value); setQtyError(""); }}
+            placeholder={quantityPlaceholder(apiKey.exchange)}
+            className={cn(
+              "flex-1 px-3 py-1.5 bg-background border rounded text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-1 focus:ring-ring font-mono",
+              qtyInvalid ? "border-destructive" : "border-input",
+            )}
+          />
+          <button
+            type="button"
+            onClick={() => adjust(stepFor(apiKey.exchange))}
+            className="w-8 h-8 flex items-center justify-center border border-border rounded text-foreground hover:bg-muted transition-colors"
+            aria-label="Increase quantity"
+          >
+            +
+          </button>
+          <button
+            type="button"
+            onClick={handleQtySave}
+            disabled={qtyInvalid || !qtyDirty || updateQty.isPending}
+            className="px-3 py-1.5 bg-primary text-primary-foreground text-xs font-medium rounded hover:opacity-90 transition-opacity disabled:opacity-40"
+          >
+            {updateQty.isPending ? "Saving…" : "Save"}
+          </button>
+        </div>
+        <p className="text-[10px] text-muted-foreground mt-1">
+          {quantityHint(apiKey.exchange)}
+          {(apiKey.tradeQuantity == null || apiKey.tradeQuantity === "") && " · Currently using your account default"}
+        </p>
+        {qtyError && <p className="text-[11px] text-destructive mt-1">{qtyError}</p>}
+        {qtySaved && <p className="text-[11px] text-green-400 mt-1">Quantity updated</p>}
+      </div>
+
       {verifyResult && (
         <div className={cn(
           "mt-3 px-3 py-2.5 rounded border flex items-start gap-2",
@@ -159,6 +263,7 @@ export default function ApiKeysPage() {
   const [exchange, setExchange] = useState<"delta_exchange" | "binance_futures">("delta_exchange");
   const [apiKey, setApiKey] = useState("");
   const [apiSecret, setApiSecret] = useState("");
+  const [tradeQuantity, setTradeQuantity] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
@@ -174,12 +279,14 @@ export default function ApiKeysPage() {
         apiSecret: apiSecret.trim(),
         exchange,
         label: label.trim() || undefined,
+        tradeQuantity: tradeQuantity.trim() === "" ? undefined : Number(tradeQuantity),
       }),
     }),
     onSuccess: () => {
       setLabel("");
       setApiKey("");
       setApiSecret("");
+      setTradeQuantity("");
       setError("");
       setSuccess("Exchange account connected and encrypted securely");
       queryClient.invalidateQueries({ queryKey: LIST_KEY });
@@ -222,7 +329,7 @@ export default function ApiKeysPage() {
         ) : list && list.keys.length > 0 ? (
           <div className="space-y-3 mb-4">
             {list.keys.map((k) => (
-              <AccountCard key={k.id} apiKey={k} onDeleted={refreshList} />
+              <AccountCard key={k.id} apiKey={k} onChanged={refreshList} />
             ))}
           </div>
         ) : null}
@@ -390,6 +497,24 @@ export default function ApiKeysPage() {
                   placeholder={exchange === "binance_futures" ? "Enter your Binance API secret" : "Enter your Delta Exchange API secret"}
                   className="w-full px-3 py-2 bg-background border border-input rounded text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-1 focus:ring-ring font-mono"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1.5">
+                  Quantity per signal (optional)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step={exchange === "binance_futures" ? "0.001" : "1"}
+                  value={tradeQuantity}
+                  onChange={e => setTradeQuantity(e.target.value)}
+                  placeholder={quantityPlaceholder(exchange)}
+                  className="w-full px-3 py-2 bg-background border border-input rounded text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-1 focus:ring-ring font-mono"
+                />
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  {quantityHint(exchange)}. Leave blank to use your account default — you can edit this on the account card after connecting.
+                </p>
               </div>
 
               <button

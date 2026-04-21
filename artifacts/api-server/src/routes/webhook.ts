@@ -231,9 +231,17 @@ async function executeTradesForUsers(
       const decryptedKey = decrypt(apiKey.encryptedApiKey);
       const decryptedSecret = decrypt(apiKey.encryptedApiSecret);
 
-      const userQty = parseFloat(user.tradeQuantity ?? strategyDefaultQuantity) || parseFloat(strategyDefaultQuantity) || 1;
-      const multiplier = user.tradeMultiplier ?? 1;
-      const tradeQuantity = userQty * multiplier;
+      // Resolution order: per-account override (apiKey.tradeQuantity) →
+      // per-user default (legacy users.tradeQuantity * multiplier) →
+      // strategy default. Per-account is the FINAL number, no multiplier
+      // stacking — each connected account funds independently.
+      const tradeQuantity = (() => {
+        const perAccount = apiKey.tradeQuantity != null ? parseFloat(apiKey.tradeQuantity) : NaN;
+        if (Number.isFinite(perAccount) && perAccount > 0) return perAccount;
+        const userQty = parseFloat(user.tradeQuantity ?? strategyDefaultQuantity) || parseFloat(strategyDefaultQuantity) || 1;
+        const multiplier = user.tradeMultiplier ?? 1;
+        return userQty * multiplier;
+      })();
 
       // Idempotency key: scoped per (webhookLog, user, apiKey) so TradingView's
       // automatic retries of the same signal can never produce duplicate orders.

@@ -1,4 +1,4 @@
-import { pgTable, text, serial, timestamp, integer, index } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, integer, numeric, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { usersTable } from "./users";
@@ -23,6 +23,12 @@ export const apiKeysTable = pgTable(
     encryptedApiKey: text("encrypted_api_key").notNull(),
     encryptedApiSecret: text("encrypted_api_secret").notNull(),
     maskedApiKey: text("masked_api_key").notNull(),
+    // Per-account trade quantity. Different exchanges use different units
+    // (Delta = contracts, Binance USD-M = base asset like 0.01 BTC), and a
+    // user may fund their accounts with very different amounts — so each
+    // connected account stores its own final quantity to send per signal.
+    // Falls back to the user-level `tradeQuantity` if NULL (legacy rows).
+    tradeQuantity: numeric("trade_quantity", { precision: 18, scale: 8 }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
   },

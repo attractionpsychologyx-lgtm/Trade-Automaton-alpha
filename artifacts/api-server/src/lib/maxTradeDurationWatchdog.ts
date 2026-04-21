@@ -170,9 +170,16 @@ async function forceFlatStrategy(strategyId: number): Promise<void> {
         const decKey = decrypt(apiKey.encryptedApiKey);
         const decSec = decrypt(apiKey.encryptedApiSecret);
 
-        const userQty = parseFloat(user.tradeQuantity ?? strategy.defaultQuantity) || parseFloat(strategy.defaultQuantity) || 1;
-        const multiplier = user.tradeMultiplier ?? 1;
-        const qty = userQty * multiplier;
+        // Per-account override wins (matches the live webhook path), so the
+        // close uses the same units that opened the position. Falls back to
+        // the legacy user-level qty * multiplier when not set.
+        const qty = (() => {
+          const perAccount = apiKey.tradeQuantity != null ? parseFloat(apiKey.tradeQuantity) : NaN;
+          if (Number.isFinite(perAccount) && perAccount > 0) return perAccount;
+          const userQty = parseFloat(user.tradeQuantity ?? strategy.defaultQuantity) || parseFloat(strategy.defaultQuantity) || 1;
+          const multiplier = user.tradeMultiplier ?? 1;
+          return userQty * multiplier;
+        })();
 
         const clientOrderId = `wd${synthLog.id}-u${user.id}-k${apiKey.id}`;
 
