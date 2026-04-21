@@ -184,6 +184,7 @@ router.post("/admin/strategies", requireAdmin, async (req, res): Promise<void> =
   const slug = body.slug as string | undefined;
   const description = body.description as string | undefined;
   const tradingPair = body.tradingPair as string | undefined;
+  const binanceSymbol = body.binanceSymbol as string | undefined;
   const timeframe = body.timeframe as string | undefined;
   const defaultQuantity = body.defaultQuantity as string | undefined;
   const isActive = body.isActive as boolean | undefined;
@@ -210,6 +211,7 @@ router.post("/admin/strategies", requireAdmin, async (req, res): Promise<void> =
     slug,
     description: description || null,
     tradingPair: tradingPair || null,
+    binanceSymbol: binanceSymbol ? binanceSymbol.toUpperCase() : null,
     timeframe: timeframe || null,
     defaultQuantity: defaultQuantity || "1",
     webhookSecret,
@@ -240,6 +242,7 @@ router.patch("/admin/strategies/:id", requireAdmin, async (req, res): Promise<vo
   const slug = body.slug as string | undefined;
   const description = body.description as string | undefined;
   const tradingPair = body.tradingPair as string | undefined;
+  const binanceSymbol = body.binanceSymbol as string | undefined;
   const timeframe = body.timeframe as string | undefined;
   const defaultQuantity = body.defaultQuantity as string | undefined;
   const isActive = body.isActive as boolean | undefined;
@@ -258,7 +261,8 @@ router.patch("/admin/strategies/:id", requireAdmin, async (req, res): Promise<vo
   if (name !== undefined) updateData.name = name;
   if (slug !== undefined) updateData.slug = slug;
   if (description !== undefined) updateData.description = description;
-  if (tradingPair !== undefined) updateData.tradingPair = tradingPair;
+  if (tradingPair !== undefined) updateData.tradingPair = tradingPair || null;
+  if (binanceSymbol !== undefined) updateData.binanceSymbol = binanceSymbol ? binanceSymbol.toUpperCase() : null;
   if (timeframe !== undefined) updateData.timeframe = timeframe;
   if (defaultQuantity !== undefined) updateData.defaultQuantity = defaultQuantity;
   if (isActive !== undefined) updateData.isActive = isActive;

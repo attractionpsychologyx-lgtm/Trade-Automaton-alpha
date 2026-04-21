@@ -3,7 +3,7 @@ import { eq, and, or, gt, isNull, sql } from "drizzle-orm";
 import { db, usersTable, apiKeysTable, tradeLogsTable, webhookLogsTable, strategiesTable, userStrategiesTable } from "@workspace/db";
 import { TradingViewWebhookBody } from "@workspace/api-zod";
 import { decrypt } from "../lib/crypto";
-import { placeDeltaOrder } from "../lib/deltaExchange";
+import { placeExchangeOrder, resolveSymbolForExchange } from "../lib/exchanges";
 import { logger } from "../lib/logger";
 import { pushNotification } from "../lib/notificationService";
 import { upsertTradeFromExecution } from "../lib/performance";
@@ -182,12 +182,51 @@ async function executeTradesForUsers(
    * close existing positions and never accidentally open a new one. Used by
    * the max-trade-duration watchdog when force-flatting stale trades. */
   reduceOnly: boolean = false,
+  /**
+   * Per-exchange symbol mapping. When supplied, each subscriber's symbol is
+   * resolved from the strategy based on `apiKey.exchange` — so a Delta key
+   * gets `tradingPair` (e.g. ETHUSD) and a Binance key gets `binanceSymbol`
+   * (e.g. ETHUSDT). When NULL (legacy non-strategy webhook), the `symbol`
+   * argument above is used as-is for every key.
+   */
+  strategyForSymbolMap: { tradingPair: string | null; binanceSymbol: string | null } | null = null,
 ): Promise<{ tradesExecuted: number; errors: number }> {
   let tradesExecuted = 0;
   let errors = 0;
 
   const tradePromises = activeUsers.map(async ({ user, apiKey }) => {
     const userT0 = Date.now();
+
+    // Resolve which symbol to send for THIS user's connected exchange.
+    // For strategy-bound webhooks, a Binance key uses `strategy.binanceSymbol`
+    // and a Delta key uses `strategy.tradingPair`. If the strategy has no
+    // symbol configured for this user's exchange, skip them with a clear
+    // failure log so the user understands why no order fired.
+    const perKeySymbol = strategyForSymbolMap
+      ? resolveSymbolForExchange(apiKey.exchange, strategyForSymbolMap)
+      : symbol;
+    if (!perKeySymbol) {
+      errors++;
+      const exLabel = apiKey.exchange === "binance_futures" ? "Binance USD-M Futures" : apiKey.exchange;
+      const msg = `Strategy "${strategyName ?? "—"}" is not configured for ${exLabel}. Ask the admin to set the Binance symbol on this strategy.`;
+      logger.warn({ userId: user.id, strategyId, exchange: apiKey.exchange }, msg);
+      try {
+        await db.insert(tradeLogsTable).values({
+          userId: user.id,
+          strategyId,
+          symbol,
+          action,
+          quantity: (quantity || 1).toString(),
+          price: price?.toString() || null,
+          status: "failed",
+          errorMessage: msg,
+          algorithm: algorithm || null,
+          exchange: apiKey.exchange,
+        });
+      } catch { /* logging failure is non-fatal */ }
+      return;
+    }
+
     try {
       const decryptedKey = decrypt(apiKey.encryptedApiKey);
       const decryptedSecret = decrypt(apiKey.encryptedApiSecret);
@@ -203,32 +242,46 @@ async function executeTradesForUsers(
       const clientOrderId = `wl${webhookLogId}-u${user.id}-k${apiKey.id}`;
 
       const result = await withRetry(
-        () => placeDeltaOrder(
-          decryptedKey,
-          decryptedSecret,
-          symbol,
-          action as "buy" | "sell",
-          tradeQuantity,
-          {
-            // Always market unless caller explicitly passes a limit price.
-            // The `price` field from the alert is purely for tracking now —
-            // never used to construct a limit order.
-            clientOrderId,
-            reduceOnly,
-          },
-        ),
+        async () => {
+          const r = await placeExchangeOrder(
+            apiKey.exchange,
+            decryptedKey,
+            decryptedSecret,
+            perKeySymbol,
+            action as "buy" | "sell",
+            tradeQuantity,
+            {
+              // Always market unless caller explicitly passes a limit price.
+              // The `price` field from the alert is purely for tracking now —
+              // never used to construct a limit order.
+              clientOrderId,
+              reduceOnly,
+            },
+          );
+          // The adapters convert network/5xx/rate-limit errors into
+          // { success: false, message } objects rather than throwing. To make
+          // `withRetry` actually retry transient failures, re-throw a tagged
+          // error here when the message looks transient. Hard rejections
+          // (insufficient balance, auth, bad symbol) propagate as-is.
+          if (!r.success && isTransientFailure(r.message)) {
+            const e = new Error(r.message) as Error & { __soft?: typeof r };
+            e.__soft = r;
+            throw e;
+          }
+          return r;
+        },
         {
           attempts: TRADE_RETRY_ATTEMPTS,
           baseDelayMs: TRADE_RETRY_BASE_MS,
-          // Retry on thrown network errors AND on soft failures whose message
-          // looks transient (timeout / 5xx / rate-limit). Hard rejections
-          // (insufficient balance, bad symbol, auth) are NOT retried.
           isRetryable: (err) => {
             const msg = err instanceof Error ? err.message : String(err);
             return isTransientFailure(msg);
           },
         },
-      ).catch((err) => {
+      ).catch((err: Error & { __soft?: { success: false; message: string } }) => {
+        // withRetry exhausted attempts on a transient soft failure — surface
+        // the original soft-failure shape so logging stays uniform.
+        if (err.__soft) return err.__soft;
         // withRetry exhausted attempts — surface a soft-failure result so
         // downstream logging / notifications continue uniformly.
         return {
@@ -247,10 +300,14 @@ async function executeTradesForUsers(
         ? result.fillPrice
         : price;
 
+      // IMPORTANT: log/notify with the symbol that was actually sent to the
+      // exchange (perKeySymbol) — for Binance subscribers this is the Binance
+      // symbol (e.g. ETHUSDT) rather than the Delta-style `symbol` (e.g. ETHUSD).
+      // Otherwise per-symbol audit/performance views would be wrong.
       await db.insert(tradeLogsTable).values({
         userId: user.id,
         strategyId,
-        symbol,
+        symbol: perKeySymbol,
         action,
         quantity: tradeQuantity.toString(),
         price: loggedPrice?.toString() || null,
@@ -266,7 +323,7 @@ async function executeTradesForUsers(
       await pushNotification(user.id, {
         type: "trade_executed",
         strategyName,
-        symbol,
+        symbol: perKeySymbol,
         action,
         status: tradeStatus,
         quantity: tradeQuantity.toString(),
@@ -277,7 +334,7 @@ async function executeTradesForUsers(
       if (result.success) {
         tradesExecuted++;
         logger.info(
-          { userId: user.id, symbol, action, elapsed_ms: elapsedMs, latency_ms: totalLatencyMs },
+          { userId: user.id, exchange: apiKey.exchange, symbol: perKeySymbol, action, elapsed_ms: elapsedMs, latency_ms: totalLatencyMs },
           "Trade executed successfully",
         );
 
@@ -300,7 +357,10 @@ async function executeTradesForUsers(
           // including apiKey.id keeps each connected account's position ledger
           // independent so concurrent fills don't corrupt each other.
           apiKeyId: apiKey.id ?? null,
-          symbol,
+          // Position ledger is per-account, so we record the actual exchange
+          // symbol — not the Delta-style alias — to keep symbol joins/grouping
+          // correct on the Binance side.
+          symbol: perKeySymbol,
           action: action as "buy" | "sell",
           quantity: tradeQuantity,
           price: trackedPrice,
@@ -309,7 +369,7 @@ async function executeTradesForUsers(
       } else {
         errors++;
         logger.error(
-          { userId: user.id, symbol, action, elapsed_ms: elapsedMs, latency_ms: totalLatencyMs, error: result.message },
+          { userId: user.id, exchange: apiKey.exchange, symbol: perKeySymbol, action, elapsed_ms: elapsedMs, latency_ms: totalLatencyMs, error: result.message },
           "Trade execution failed (after retries)",
         );
       }
@@ -317,27 +377,29 @@ async function executeTradesForUsers(
       errors++;
       const elapsedMs = Date.now() - userT0;
       logger.error(
-        { err, userId: user.id, elapsed_ms: elapsedMs, latency_ms: Date.now() - receivedAt },
+        { err, userId: user.id, exchange: apiKey.exchange, elapsed_ms: elapsedMs, latency_ms: Date.now() - receivedAt },
         "Unexpected error during trade execution",
       );
 
       await db.insert(tradeLogsTable).values({
         userId: user.id,
         strategyId,
-        symbol,
+        symbol: perKeySymbol ?? symbol,
         action,
         quantity: (quantity || 1).toString(),
         price: price?.toString() || null,
         status: "failed",
         errorMessage: err instanceof Error ? err.message : "Unknown error",
         algorithm: algorithm || null,
-        exchange: "delta_exchange",
+        // Use the user's actual exchange — previously hardcoded to
+        // delta_exchange, which mislabeled Binance failures.
+        exchange: apiKey.exchange,
       });
 
       await pushNotification(user.id, {
         type: "trade_executed",
         strategyName,
-        symbol,
+        symbol: perKeySymbol ?? symbol,
         action,
         status: "failed",
         quantity: (quantity || 1).toString(),
@@ -628,6 +690,7 @@ router.post("/webhook/tradingview/:strategySlug", async (req, res): Promise<void
       strategy.name,
       receivedAt,
       signalIntent === "exit",
+      { tradingPair: strategy.tradingPair, binanceSymbol: strategy.binanceSymbol },
     );
   });
 });

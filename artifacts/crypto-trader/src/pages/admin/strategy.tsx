@@ -9,6 +9,7 @@ const emptyForm: StrategyInput = {
   slug: "",
   description: "",
   tradingPair: "",
+  binanceSymbol: "",
   timeframe: "",
   defaultQuantity: "1",
   isActive: true,
@@ -69,6 +70,7 @@ function StrategyModal({
           slug: strategy.slug,
           description: strategy.description || "",
           tradingPair: strategy.tradingPair || "",
+          binanceSymbol: strategy.binanceSymbol || "",
           timeframe: strategy.timeframe || "",
           defaultQuantity: strategy.defaultQuantity,
           isActive: strategy.isActive,
@@ -170,13 +172,24 @@ function StrategyModal({
 
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <label className="block text-xs font-medium text-muted-foreground mb-1">Trading Pair</label>
+              <label className="block text-xs font-medium text-muted-foreground mb-1">Delta Trading Pair</label>
               <input
                 value={form.tradingPair}
                 onChange={e => setForm(f => ({ ...f, tradingPair: e.target.value }))}
                 className="w-full px-3 py-1.5 text-sm bg-background border border-input rounded focus:outline-none focus:ring-1 focus:ring-primary font-mono"
                 placeholder="ETHUSD"
               />
+              <p className="mt-1 text-[10px] text-muted-foreground">Delta Exchange symbol (leave blank if not trading on Delta)</p>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-muted-foreground mb-1">Binance Symbol</label>
+              <input
+                value={form.binanceSymbol}
+                onChange={e => setForm(f => ({ ...f, binanceSymbol: e.target.value.toUpperCase() }))}
+                className="w-full px-3 py-1.5 text-sm bg-background border border-input rounded focus:outline-none focus:ring-1 focus:ring-primary font-mono"
+                placeholder="ETHUSDT"
+              />
+              <p className="mt-1 text-[10px] text-muted-foreground">Binance USD-M Futures symbol (leave blank if not trading on Binance)</p>
             </div>
             <div>
               <label className="block text-xs font-medium text-muted-foreground mb-1">Timeframe</label>

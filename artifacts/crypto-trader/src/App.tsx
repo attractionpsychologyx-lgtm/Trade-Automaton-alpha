@@ -38,6 +38,7 @@ import DisclaimerPage from "@/pages/disclaimer";
 import AmlKycPage from "@/pages/aml-kyc";
 import CookiesPage from "@/pages/cookies";
 import HowToConnectPage from "@/pages/how-to-connect";
+import HowToConnectBinancePage from "@/pages/how-to-connect-binance";
 import BlogPage, { BlogPostPage } from "@/pages/blog";
 
 const queryClient = new QueryClient({
@@ -64,6 +65,7 @@ function Router() {
       <Route path="/aml-kyc" component={AmlKycPage} />
       <Route path="/cookies" component={CookiesPage} />
       <Route path="/how-to-connect" component={HowToConnectPage} />
+      <Route path="/how-to-connect-binance" component={HowToConnectBinancePage} />
       <Route path="/blog" component={BlogPage} />
       <Route path="/blog/:slug">
         {(params) => <BlogPostPage slug={params.slug} />}

@@ -9,7 +9,7 @@ import {
   tradeLogsTable,
 } from "@workspace/db";
 import { decrypt } from "./crypto";
-import { placeDeltaOrder } from "./deltaExchange";
+import { placeExchangeOrder, resolveSymbolForExchange } from "./exchanges";
 import { logger } from "./logger";
 import { withRetry, isTransientFailure } from "./tradeQueue";
 import { pushNotification } from "./notificationService";
@@ -60,11 +60,15 @@ async function forceFlatStrategy(strategyId: number): Promise<void> {
     // applied at execution time as it is for a normal signal.
     const lastAction = strategy.lastSignalAction === "buy" ? "buy" : "sell";
     const closingAction: "buy" | "sell" = lastAction === "buy" ? "sell" : "buy";
-    const symbol = strategy.tradingPair;
+    // We log the Delta-style symbol on the synthetic webhook entry for the
+    // operator's reference. Each subscriber's actual order uses the symbol
+    // resolved from THEIR exchange below — so a Binance subscriber will get
+    // their reduce-only close on the matching `binanceSymbol`.
+    const symbol = strategy.tradingPair ?? strategy.binanceSymbol;
     if (!symbol) {
       logger.warn(
         { strategyId, name: strategy.name },
-        "Watchdog wants to flat strategy but no tradingPair is configured — skipping",
+        "Watchdog wants to flat strategy but no symbol is configured for any exchange — skipping",
       );
       return null;
     }
@@ -147,6 +151,21 @@ async function forceFlatStrategy(strategyId: number): Promise<void> {
 
   await Promise.all(
     subs.map(async ({ user, apiKey }) => {
+      // Resolve the right symbol for THIS user's exchange. If the strategy
+      // doesn't have a symbol on that exchange, skip cleanly with a logged
+      // failure rather than sending a wrong-symbol close.
+      const perKeySymbol = resolveSymbolForExchange(apiKey.exchange, {
+        tradingPair: strategy.tradingPair,
+        binanceSymbol: strategy.binanceSymbol,
+      });
+      if (!perKeySymbol) {
+        errors++;
+        logger.warn(
+          { strategyId, userId: user.id, exchange: apiKey.exchange },
+          "Watchdog skipped user — strategy has no symbol for their exchange",
+        );
+        return;
+      }
       try {
         const decKey = decrypt(apiKey.encryptedApiKey);
         const decSec = decrypt(apiKey.encryptedApiSecret);
@@ -158,15 +177,25 @@ async function forceFlatStrategy(strategyId: number): Promise<void> {
         const clientOrderId = `wd${synthLog.id}-u${user.id}-k${apiKey.id}`;
 
         const result = await withRetry(
-          () =>
-            placeDeltaOrder(decKey, decSec, symbol, closingAction, qty, {
+          async () => {
+            const r = await placeExchangeOrder(apiKey.exchange, decKey, decSec, perKeySymbol, closingAction, qty, {
               clientOrderId,
               // CRITICAL: reduce_only means the exchange rejects the order
               // if it would open a new position. So if the user is already
               // flat (e.g. closed manually), this is a no-op rather than
               // putting them into the OPPOSITE side.
               reduceOnly: true,
-            }),
+            });
+            // Make withRetry actually retry transient soft failures (the
+            // adapters return { success:false } instead of throwing for
+            // network/5xx/rate-limit). Hard rejections are returned as-is.
+            if (!r.success && isTransientFailure(r.message)) {
+              const e = new Error(r.message) as Error & { __soft?: typeof r };
+              e.__soft = r;
+              throw e;
+            }
+            return r;
+          },
           {
             attempts: RETRY_ATTEMPTS,
             baseDelayMs: RETRY_BASE_MS,
@@ -175,15 +204,21 @@ async function forceFlatStrategy(strategyId: number): Promise<void> {
               return isTransientFailure(msg);
             },
           },
-        ).catch((err) => ({
-          success: false as const,
-          message: err instanceof Error ? err.message : "Unknown error after retries",
-        }));
+        ).catch((err: Error & { __soft?: { success: false; message: string } }) => {
+          if (err.__soft) return err.__soft;
+          return {
+            success: false as const,
+            message: err instanceof Error ? err.message : "Unknown error after retries",
+          };
+        });
 
+        // Record the symbol that was actually sent to the user's exchange
+        // (perKeySymbol), not the strategy's Delta-style alias. This keeps
+        // per-symbol audit/grouping correct for Binance subscribers.
         await db.insert(tradeLogsTable).values({
           userId: user.id,
           strategyId,
-          symbol,
+          symbol: perKeySymbol,
           action: closingAction,
           quantity: qty.toString(),
           price: null,
@@ -197,7 +232,7 @@ async function forceFlatStrategy(strategyId: number): Promise<void> {
         await pushNotification(user.id, {
           type: "trade_executed",
           strategyName: strategy.name,
-          symbol,
+          symbol: perKeySymbol,
           action: closingAction,
           status: result.success ? "success" : "failed",
           quantity: qty.toString(),

@@ -8,6 +8,12 @@ export const strategiesTable = pgTable("strategies", {
   slug: text("slug").notNull().unique(),
   description: text("description"),
   tradingPair: text("trading_pair"),
+  // Per-exchange symbol mapping. `tradingPair` is the Delta Exchange symbol
+  // (e.g. "ETHUSD"); `binanceSymbol` is the Binance USD-M Futures symbol
+  // (e.g. "ETHUSDT"). NULL means the strategy is NOT enabled on that
+  // exchange — the webhook dispatcher will skip subscribers whose connected
+  // account is on an exchange the strategy doesn't have a symbol for.
+  binanceSymbol: text("binance_symbol"),
   timeframe: text("timeframe"),
   defaultQuantity: text("default_quantity").notNull().default("1"),
   webhookSecret: text("webhook_secret").notNull(),

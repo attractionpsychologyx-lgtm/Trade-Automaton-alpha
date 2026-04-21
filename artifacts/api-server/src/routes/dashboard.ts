@@ -3,7 +3,7 @@ import { eq, count, and, desc } from "drizzle-orm";
 import { db, usersTable, apiKeysTable, tradeLogsTable, webhookLogsTable } from "@workspace/db";
 import { requireAuth } from "../middlewares/auth";
 import { decrypt } from "../lib/crypto";
-import { verifyDeltaApiKey } from "../lib/deltaExchange";
+import { verifyExchangeKey } from "../lib/exchanges";
 
 const router: IRouter = Router();
 
@@ -108,7 +108,7 @@ router.get("/dashboard/balance", requireAuth, async (req, res): Promise<void> =>
   try {
     const decryptedKey = decrypt(apiKey.encryptedApiKey);
     const decryptedSecret = decrypt(apiKey.encryptedApiSecret);
-    const result = await verifyDeltaApiKey(decryptedKey, decryptedSecret);
+    const result = await verifyExchangeKey(apiKey.exchange, decryptedKey, decryptedSecret);
     res.json({
       hasApiKey: true,
       balance: result.success ? result.balance ?? null : null,

@@ -164,6 +164,7 @@ export interface Strategy {
   slug: string;
   description: string | null;
   tradingPair: string | null;
+  binanceSymbol: string | null;
   timeframe: string | null;
   defaultQuantity: string;
   webhookSecret: string;
@@ -239,6 +240,7 @@ export interface StrategyInput {
   slug: string;
   description?: string;
   tradingPair?: string;
+  binanceSymbol?: string;
   timeframe?: string;
   defaultQuantity?: string;
   isActive?: boolean;

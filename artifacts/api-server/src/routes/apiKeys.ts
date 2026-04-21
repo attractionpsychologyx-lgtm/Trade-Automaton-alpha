@@ -4,7 +4,7 @@ import { db, apiKeysTable, usersTable } from "@workspace/db";
 import { SaveApiKeyBody } from "@workspace/api-zod";
 import { requireAuth } from "../middlewares/auth";
 import { encrypt, decrypt, maskApiKey } from "../lib/crypto";
-import { verifyDeltaApiKey } from "../lib/deltaExchange";
+import { verifyExchangeKey, isSupportedExchange } from "../lib/exchanges";
 
 const router: IRouter = Router();
 
@@ -129,7 +129,7 @@ router.post("/api-keys/verify", requireAuth, async (req, res): Promise<void> => 
 
   const decryptedKey = decrypt(apiKey.encryptedApiKey);
   const decryptedSecret = decrypt(apiKey.encryptedApiSecret);
-  const result = await verifyDeltaApiKey(decryptedKey, decryptedSecret);
+  const result = await verifyExchangeKey(apiKey.exchange, decryptedKey, decryptedSecret);
 
   res.json({ valid: result.success, message: result.message, balance: result.balance || null });
 });
@@ -163,6 +163,13 @@ router.post("/api-keys/add", requireAuth, async (req, res): Promise<void> => {
     return;
   }
   const { apiKey, apiSecret, exchange } = parsed.data;
+  if (!isSupportedExchange(exchange)) {
+    res.status(400).json({
+      error: "Unsupported exchange",
+      message: `Exchange "${exchange}" is not supported. Allowed: delta_exchange, binance_futures.`,
+    });
+    return;
+  }
   const labelRaw = (req.body as { label?: unknown }).label;
   const label = typeof labelRaw === "string" && labelRaw.trim() !== "" ? labelRaw.trim().slice(0, 50) : null;
 
@@ -270,7 +277,7 @@ router.post("/api-keys/:id/verify", requireAuth, async (req, res): Promise<void>
 
   const decryptedKey = decrypt(apiKey.encryptedApiKey);
   const decryptedSecret = decrypt(apiKey.encryptedApiSecret);
-  const result = await verifyDeltaApiKey(decryptedKey, decryptedSecret);
+  const result = await verifyExchangeKey(apiKey.exchange, decryptedKey, decryptedSecret);
 
   res.json({ valid: result.success, message: result.message, balance: result.balance || null });
 });

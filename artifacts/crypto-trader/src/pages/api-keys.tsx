@@ -156,6 +156,7 @@ export default function ApiKeysPage() {
   });
 
   const [label, setLabel] = useState("");
+  const [exchange, setExchange] = useState<"delta_exchange" | "binance_futures">("delta_exchange");
   const [apiKey, setApiKey] = useState("");
   const [apiSecret, setApiSecret] = useState("");
   const [error, setError] = useState("");
@@ -171,7 +172,7 @@ export default function ApiKeysPage() {
       body: JSON.stringify({
         apiKey: apiKey.trim(),
         apiSecret: apiSecret.trim(),
-        exchange: "delta_exchange",
+        exchange,
         label: label.trim() || undefined,
       }),
     }),
@@ -238,30 +239,57 @@ export default function ApiKeysPage() {
 
             <div className="mb-4 space-y-3">
               <div className="p-3 bg-muted/30 border border-border rounded text-xs text-muted-foreground">
-                Get your API keys from{" "}
-                <a
-                  href="https://www.delta.exchange"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-primary hover:underline inline-flex items-center gap-1"
-                >
-                  Delta Exchange <ExternalLink className="w-3 h-3" />
-                </a>
-                {" "}under Account Settings → API Keys. Your keys are encrypted with AES-256 before storage.
+                {exchange === "binance_futures" ? (
+                  <>
+                    Get your USD-M Futures API keys from{" "}
+                    <a
+                      href="https://www.binance.com/en/my/settings/api-management"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary hover:underline inline-flex items-center gap-1"
+                    >
+                      Binance API Management <ExternalLink className="w-3 h-3" />
+                    </a>
+                    {" "}— enable <strong className="text-foreground">Futures trading</strong> permission and disable Withdrawals. See the{" "}
+                    <a href="/how-to-connect-binance" className="text-primary hover:underline">step-by-step guide</a>.
+                  </>
+                ) : (
+                  <>
+                    Get your API keys from{" "}
+                    <a
+                      href="https://www.delta.exchange"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary hover:underline inline-flex items-center gap-1"
+                    >
+                      Delta Exchange <ExternalLink className="w-3 h-3" />
+                    </a>
+                    {" "}under Account Settings → API Keys.
+                  </>
+                )}
+                {" "}Your keys are encrypted with AES-256 before storage.
               </div>
 
               <div className="p-3 bg-primary/5 border border-primary/20 rounded">
                 <div className="flex items-center justify-between mb-2">
                   <div className="flex items-center gap-1.5">
                     <Info className="w-3.5 h-3.5 text-primary" />
-                    <span className="text-xs font-semibold text-foreground">Whitelist our server IPs on Delta Exchange</span>
+                    <span className="text-xs font-semibold text-foreground">
+                      {exchange === "binance_futures"
+                        ? "Whitelist our server IPs on Binance"
+                        : "Whitelist our server IPs on Delta Exchange"}
+                    </span>
                   </div>
                   <button onClick={() => refetchIPs()} className="text-muted-foreground hover:text-foreground transition-colors" title="Refresh IPs">
                     <RefreshCw className={cn("w-3 h-3", ipsLoading && "animate-spin")} />
                   </button>
                 </div>
                 <p className="text-[11px] text-muted-foreground mb-2">
-                  Add <strong className="text-foreground">both IPs</strong> to the <strong className="text-foreground">Whitelisted IPs</strong> field when creating your Delta Exchange API key.
+                  Add <strong className="text-foreground">both IPs</strong> to the{" "}
+                  <strong className="text-foreground">
+                    {exchange === "binance_futures" ? "Restrict access to trusted IPs only" : "Whitelisted IPs"}
+                  </strong>
+                  {" "}field when creating your API key.
                 </p>
                 {ipsLoading ? (
                   <div className="h-10 bg-muted/40 animate-pulse rounded" />
@@ -308,6 +336,24 @@ export default function ApiKeysPage() {
             <form onSubmit={handleSave} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1.5">
+                  Exchange
+                </label>
+                <select
+                  value={exchange}
+                  onChange={(e) => setExchange(e.target.value as "delta_exchange" | "binance_futures")}
+                  className="w-full px-3 py-2 bg-background border border-input rounded text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                >
+                  <option value="delta_exchange">Delta Exchange (India / Global)</option>
+                  <option value="binance_futures">Binance USD-M Futures</option>
+                </select>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  {exchange === "binance_futures"
+                    ? "Binance USD-M Futures — quantity is in base asset (e.g. 0.01 BTC). Min step size enforced per symbol."
+                    : "Delta Exchange — quantity is the number of contracts."}
+                </p>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1.5">
                   Account Nickname (optional)
                 </label>
                 <input
@@ -328,7 +374,7 @@ export default function ApiKeysPage() {
                   value={apiKey}
                   onChange={e => setApiKey(e.target.value)}
                   required
-                  placeholder="Enter your Delta Exchange API key"
+                  placeholder={exchange === "binance_futures" ? "Enter your Binance API key" : "Enter your Delta Exchange API key"}
                   className="w-full px-3 py-2 bg-background border border-input rounded text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-1 focus:ring-ring font-mono"
                 />
               </div>
@@ -341,7 +387,7 @@ export default function ApiKeysPage() {
                   value={apiSecret}
                   onChange={e => setApiSecret(e.target.value)}
                   required
-                  placeholder="Enter your Delta Exchange API secret"
+                  placeholder={exchange === "binance_futures" ? "Enter your Binance API secret" : "Enter your Delta Exchange API secret"}
                   className="w-full px-3 py-2 bg-background border border-input rounded text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-1 focus:ring-ring font-mono"
                 />
               </div>

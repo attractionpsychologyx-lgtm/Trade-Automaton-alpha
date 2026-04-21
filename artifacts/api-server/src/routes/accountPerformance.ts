@@ -3,7 +3,7 @@ import { db, apiKeysTable, tradesTable, usersTable } from "@workspace/db";
 import { and, eq, desc, sql } from "drizzle-orm";
 import { requireAuth, requireAdmin } from "../middlewares/auth";
 import { decrypt } from "../lib/crypto";
-import { getDeltaBalance } from "../lib/deltaExchange";
+import { getExchangeBalance } from "../lib/exchanges";
 import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
@@ -134,7 +134,7 @@ async function buildAccountPerformance(apiKeyId: number, monthsToShow = 12): Pro
       const k = decrypt(apiKey.encryptedApiKey);
       const s = decrypt(apiKey.encryptedApiSecret);
       const snap = await Promise.race([
-        getDeltaBalance(k, s),
+        getExchangeBalance(apiKey.exchange, k, s),
         new Promise<{ success: false; usd: null; inr: null; display: null; message: string }>((resolve) =>
           setTimeout(() => resolve({ success: false, usd: null, inr: null, display: null, message: "Balance request timed out" }), 8000)
         ),
@@ -266,7 +266,7 @@ async function buildAccountsForUser(userId: number, months: number): Promise<Adm
         const decKey = decrypt(k.encryptedApiKey);
         const decSecret = decrypt(k.encryptedApiSecret);
         const snap = await Promise.race([
-          getDeltaBalance(decKey, decSecret),
+          getExchangeBalance(k.exchange, decKey, decSecret),
           new Promise<{ success: false; usd: null; display: null; message: string }>((resolve) =>
             setTimeout(() => resolve({ success: false, usd: null, display: null, message: "Timed out" }), 5000)
           ),
