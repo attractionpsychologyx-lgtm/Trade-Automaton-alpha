@@ -178,6 +178,112 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+/**
+ * Inline collapsible setup checklist shown right inside the connect form.
+ * Each exchange has its own ordered checklist + a "common gotchas" footer.
+ * Designed for users who don't want to leave the form to read the full
+ * /how-to-connect-* page but still need a clear sequence of actions.
+ */
+type ConnectStep = { title: string; detail: string };
+const CONNECT_STEPS: Record<"delta_exchange" | "binance_futures", {
+  steps: ConnectStep[];
+  permissions: string[];
+  gotchas: string[];
+}> = {
+  binance_futures: {
+    steps: [
+      { title: "Activate Binance Futures (one-time)", detail: "On binance.com go to Derivatives → USD-M Futures and accept the Futures terms. Without this, the API key will return 'Account not enabled for futures'." },
+      { title: "Open API Management", detail: "Profile icon → API Management → Create API → System generated. Label it 'ALPHARAPID Bot'." },
+      { title: "Restrict to our server IPs", detail: "Choose 'Restrict access to trusted IPs only (Recommended)'. Paste BOTH the IPv4 and IPv6 from the panel below — comma-separated." },
+      { title: "Set permissions (very important)", detail: "Tick ONLY: Enable Reading + Enable Futures. Leave Spot & Margin OFF, and NEVER tick Withdrawals." },
+      { title: "Copy and paste here", detail: "Binance shows the Secret Key only once. Copy both keys, paste them below, then click Save → Verify." },
+    ],
+    permissions: [
+      "✓ Enable Reading",
+      "✓ Enable Futures",
+      "✗ Enable Spot & Margin Trading (leave OFF)",
+      "✗ Enable Withdrawals (NEVER turn this on)",
+    ],
+    gotchas: [
+      "If verify shows 'Invalid API-key, IP, or permissions' (-2015), the IP whitelist is wrong or the Futures permission is unchecked.",
+      "If trades fail with -2019 'Margin is insufficient', your USD-M Futures wallet has no USDT — transfer funds from Spot first.",
+      "Quantities are denominated in the base asset (e.g. 0.01 BTC) — see the 'How quantity works' table further down.",
+    ],
+  },
+  delta_exchange: {
+    steps: [
+      { title: "Open Delta Exchange API page", detail: "Log in to delta.exchange → Account Settings → API Keys → Create API Key." },
+      { title: "Restrict to our server IPs", detail: "In the 'Whitelisted IPs' field add BOTH the IPv4 and IPv6 from the panel below." },
+      { title: "Set permissions", detail: "Enable 'Trading' permission. Leave 'Withdrawal' DISABLED." },
+      { title: "Copy and paste here", detail: "Copy your API Key + Secret immediately (Delta hides the secret after this screen). Paste them below, then click Save → Verify." },
+    ],
+    permissions: [
+      "✓ Trading",
+      "✗ Withdrawal (NEVER turn this on)",
+    ],
+    gotchas: [
+      "Quantities on Delta are in CONTRACTS, not coin amounts. 1 ETH ≈ 100 contracts, 1 BTC ≈ 1000 contracts. See the 'How quantity works' table further down.",
+      "Make sure your Delta sub-account has USDT margin available, not just USD spot.",
+      "Quantities must be whole numbers — fractional contract sizes are rejected.",
+    ],
+  },
+};
+
+function ConnectInstructions({ exchange }: { exchange: "delta_exchange" | "binance_futures" }) {
+  const [open, setOpen] = useState(true);
+  const guide = CONNECT_STEPS[exchange];
+  const exchangeName = exchange === "binance_futures" ? "Binance USD-M Futures" : "Delta Exchange";
+  return (
+    <div className="border border-border rounded-lg overflow-hidden bg-background">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="w-full flex items-center justify-between px-3.5 py-2.5 hover:bg-muted/40 transition-colors text-left"
+      >
+        <div className="flex items-center gap-2">
+          <Info className="w-4 h-4 text-primary shrink-0" />
+          <div>
+            <p className="text-xs font-semibold text-foreground">How to connect {exchangeName}</p>
+            <p className="text-[11px] text-muted-foreground">{guide.steps.length}-step setup checklist · permissions · common errors</p>
+          </div>
+        </div>
+        <span className="text-[11px] text-muted-foreground">{open ? "Hide" : "Show"}</span>
+      </button>
+      {open && (
+        <div className="px-4 py-3.5 border-t border-border space-y-4 text-xs">
+          <ol className="space-y-2.5">
+            {guide.steps.map((s, i) => (
+              <li key={s.title} className="flex items-start gap-2.5">
+                <span className="w-5 h-5 rounded-full bg-primary/15 text-primary flex items-center justify-center text-[10px] font-bold shrink-0 mt-0.5">{i + 1}</span>
+                <div>
+                  <p className="font-medium text-foreground">{s.title}</p>
+                  <p className="text-muted-foreground leading-relaxed mt-0.5">{s.detail}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+
+          <div className="border border-border rounded p-3 bg-muted/20">
+            <p className="text-[11px] font-semibold text-foreground mb-1.5">Required permissions</p>
+            <ul className="space-y-0.5 text-muted-foreground font-mono">
+              {guide.permissions.map((p) => (
+                <li key={p} className={p.startsWith("✗") ? "text-red-400/90" : "text-green-400/90"}>{p}</li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="border border-yellow-500/20 bg-yellow-500/5 rounded p-3">
+            <p className="text-[11px] font-semibold text-yellow-300 mb-1.5">Common errors &amp; gotchas</p>
+            <ul className="space-y-1 text-muted-foreground list-disc pl-4">
+              {guide.gotchas.map((g) => (<li key={g}>{g}</li>))}
+            </ul>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AccountCard({ apiKey, onChanged }: { apiKey: ApiKeyDto; onChanged: () => void }) {
   const [verifyResult, setVerifyResult] = useState<VerifyResult | null>(null);
   // Local draft for the per-account quantity input. Initialised from props
@@ -477,7 +583,7 @@ export default function ApiKeysPage() {
                     >
                       Binance API Management <ExternalLink className="w-3 h-3" />
                     </a>
-                    {" "}— enable <strong className="text-foreground">Futures trading</strong> permission and disable Withdrawals. See the{" "}
+                    {" "}— enable <strong className="text-foreground">Futures trading</strong> permission and disable Withdrawals. See the full{" "}
                     <a href="/how-to-connect-binance" className="text-primary hover:underline">step-by-step guide</a>.
                   </>
                 ) : (
@@ -491,11 +597,16 @@ export default function ApiKeysPage() {
                     >
                       Delta Exchange <ExternalLink className="w-3 h-3" />
                     </a>
-                    {" "}under Account Settings → API Keys.
+                    {" "}under Account Settings → API Keys. See the full{" "}
+                    <a href="/how-to-connect" className="text-primary hover:underline">step-by-step guide</a>.
                   </>
                 )}
                 {" "}Your keys are encrypted with AES-256 before storage.
               </div>
+
+              {/* Inline expandable setup checklist — mirrors the standalone /how-to-connect-* pages
+                  so users get the most important steps without leaving the form. */}
+              <ConnectInstructions exchange={exchange} />
 
               <div className="p-3 bg-primary/5 border border-primary/20 rounded">
                 <div className="flex items-center justify-between mb-2">
