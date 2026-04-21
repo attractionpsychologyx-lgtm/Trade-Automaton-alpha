@@ -258,7 +258,7 @@ export default function HomePage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5 max-w-3xl mx-auto">
             {[
               {
-                href: "/how-to-connect",
+                href: "/how-to-connect-delta",
                 name: "Delta Exchange",
                 tagline: "India & Global · USD-M Perpetuals",
                 steps: ["Create API key with Trading permission", "Whitelist our server IPs", "Paste keys & verify"],

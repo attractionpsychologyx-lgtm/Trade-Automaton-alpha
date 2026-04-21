@@ -270,7 +270,7 @@ export default function HowToConnectBinancePage() {
               <Link href="/register" className="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-semibold rounded-lg transition-colors">
                 Get Started Free <ArrowRight className="w-4 h-4" />
               </Link>
-              <Link href="/how-to-connect" className="inline-flex items-center justify-center gap-2 px-6 py-2.5 border border-border text-muted-foreground hover:text-foreground text-sm font-medium rounded-lg transition-colors">
+              <Link href="/how-to-connect-delta" className="inline-flex items-center justify-center gap-2 px-6 py-2.5 border border-border text-muted-foreground hover:text-foreground text-sm font-medium rounded-lg transition-colors">
                 Connect Delta Exchange Instead
               </Link>
             </div>

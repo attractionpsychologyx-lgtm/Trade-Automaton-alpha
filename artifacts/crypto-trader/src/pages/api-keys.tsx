@@ -598,7 +598,7 @@ export default function ApiKeysPage() {
                       Delta Exchange <ExternalLink className="w-3 h-3" />
                     </a>
                     {" "}under Account Settings → API Keys. See the full{" "}
-                    <a href="/how-to-connect" className="text-primary hover:underline">step-by-step guide</a>.
+                    <a href="/how-to-connect-delta" className="text-primary hover:underline">step-by-step guide</a>.
                   </>
                 )}
                 {" "}Your keys are encrypted with AES-256 before storage.

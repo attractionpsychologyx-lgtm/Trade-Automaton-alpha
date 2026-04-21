@@ -38,6 +38,7 @@ import DisclaimerPage from "@/pages/disclaimer";
 import AmlKycPage from "@/pages/aml-kyc";
 import CookiesPage from "@/pages/cookies";
 import HowToConnectPage from "@/pages/how-to-connect";
+import HowToConnectDeltaPage from "@/pages/how-to-connect-delta";
 import HowToConnectBinancePage from "@/pages/how-to-connect-binance";
 import PublicStrategiesPage from "@/pages/strategies-public";
 import StrategyPreviewPage from "@/pages/strategy-preview";
@@ -67,6 +68,7 @@ function Router() {
       <Route path="/aml-kyc" component={AmlKycPage} />
       <Route path="/cookies" component={CookiesPage} />
       <Route path="/how-to-connect" component={HowToConnectPage} />
+      <Route path="/how-to-connect-delta" component={HowToConnectDeltaPage} />
       <Route path="/how-to-connect-binance" component={HowToConnectBinancePage} />
       <Route path="/our-strategies" component={PublicStrategiesPage} />
       <Route path="/strategies/:slug/preview">

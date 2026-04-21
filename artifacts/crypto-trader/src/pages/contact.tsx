@@ -81,7 +81,7 @@ export default function ContactPage() {
               <p className="text-xs font-semibold text-primary mb-1">Quick Links</p>
               <ul className="space-y-1">
                 {[
-                  { href: "/how-to-connect", label: "How to connect Delta Exchange" },
+                  { href: "/how-to-connect-delta", label: "How to connect Delta Exchange" },
                   { href: "/register", label: "Create an account" },
                   { href: "/terms", label: "Terms & Conditions" },
                 ].map(l => (
