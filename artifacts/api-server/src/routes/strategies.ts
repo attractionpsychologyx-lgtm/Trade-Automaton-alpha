@@ -183,6 +183,7 @@ router.post("/admin/strategies", requireAdmin, async (req, res): Promise<void> =
   const name = body.name as string | undefined;
   const slug = body.slug as string | undefined;
   const description = body.description as string | undefined;
+  const baseAsset = body.baseAsset as string | undefined;
   const tradingPair = body.tradingPair as string | undefined;
   const binanceSymbol = body.binanceSymbol as string | undefined;
   const timeframe = body.timeframe as string | undefined;
@@ -210,6 +211,7 @@ router.post("/admin/strategies", requireAdmin, async (req, res): Promise<void> =
     name,
     slug,
     description: description || null,
+    baseAsset: baseAsset ? baseAsset.trim().toUpperCase() || null : null,
     tradingPair: tradingPair || null,
     binanceSymbol: binanceSymbol ? binanceSymbol.toUpperCase() : null,
     timeframe: timeframe || null,
@@ -241,6 +243,7 @@ router.patch("/admin/strategies/:id", requireAdmin, async (req, res): Promise<vo
   const name = body.name as string | undefined;
   const slug = body.slug as string | undefined;
   const description = body.description as string | undefined;
+  const baseAsset = body.baseAsset as string | undefined;
   const tradingPair = body.tradingPair as string | undefined;
   const binanceSymbol = body.binanceSymbol as string | undefined;
   const timeframe = body.timeframe as string | undefined;
@@ -261,6 +264,7 @@ router.patch("/admin/strategies/:id", requireAdmin, async (req, res): Promise<vo
   if (name !== undefined) updateData.name = name;
   if (slug !== undefined) updateData.slug = slug;
   if (description !== undefined) updateData.description = description;
+  if (baseAsset !== undefined) updateData.baseAsset = baseAsset ? baseAsset.trim().toUpperCase() || null : null;
   if (tradingPair !== undefined) updateData.tradingPair = tradingPair || null;
   if (binanceSymbol !== undefined) updateData.binanceSymbol = binanceSymbol ? binanceSymbol.toUpperCase() : null;
   if (timeframe !== undefined) updateData.timeframe = timeframe;
@@ -379,7 +383,9 @@ router.get("/strategies", requireAuth, async (req, res): Promise<void> => {
       name: s.name,
       slug: s.slug,
       description: s.description,
+      baseAsset: s.baseAsset,
       tradingPair: s.tradingPair,
+      binanceSymbol: s.binanceSymbol,
       timeframe: s.timeframe,
       defaultQuantity: s.defaultQuantity,
       isActive: s.isActive,

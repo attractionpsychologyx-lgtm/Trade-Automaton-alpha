@@ -163,6 +163,7 @@ export interface Strategy {
   name: string;
   slug: string;
   description: string | null;
+  baseAsset: string | null;
   tradingPair: string | null;
   binanceSymbol: string | null;
   timeframe: string | null;
@@ -239,6 +240,7 @@ export interface StrategyInput {
   name: string;
   slug: string;
   description?: string;
+  baseAsset?: string;
   tradingPair?: string;
   binanceSymbol?: string;
   timeframe?: string;

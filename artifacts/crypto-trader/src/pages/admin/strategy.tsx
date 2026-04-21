@@ -8,12 +8,18 @@ const emptyForm: StrategyInput = {
   name: "",
   slug: "",
   description: "",
+  baseAsset: "",
   tradingPair: "",
   binanceSymbol: "",
   timeframe: "",
   defaultQuantity: "1",
   isActive: true,
 };
+
+const COMMON_BASE_ASSETS = [
+  "BTC", "ETH", "SOL", "BNB", "XRP", "ADA", "DOGE", "AVAX", "LINK", "MATIC",
+  "DOT", "TRX", "TON", "ATOM", "NEAR", "LTC", "BCH", "ARB", "OP", "SUI",
+] as const;
 
 /**
  * Past-performance override fields. Each is a free-text input — empty string
@@ -69,6 +75,7 @@ function StrategyModal({
           name: strategy.name,
           slug: strategy.slug,
           description: strategy.description || "",
+          baseAsset: strategy.baseAsset || "",
           tradingPair: strategy.tradingPair || "",
           binanceSymbol: strategy.binanceSymbol || "",
           timeframe: strategy.timeframe || "",
@@ -77,6 +84,15 @@ function StrategyModal({
         }
       : emptyForm
   );
+  // Per-exchange override section is collapsed by default (auto-derive is the
+  // happy path). Auto-open when editing a strategy that already has overrides.
+  const [showOverrideSymbols, setShowOverrideSymbols] = useState(
+    Boolean(strategy?.tradingPair || strategy?.binanceSymbol),
+  );
+  const baseAssetUpper = (form.baseAsset || "").trim().toUpperCase();
+  const derivedDelta = baseAssetUpper ? `${baseAssetUpper}USD` : "";
+  const derivedBinance = baseAssetUpper ? `${baseAssetUpper}USDT` : "";
+  const isCustomBase = baseAssetUpper !== "" && !(COMMON_BASE_ASSETS as readonly string[]).includes(baseAssetUpper);
   // Override fields are kept as plain strings in the form (so we can detect
   // "blank vs zero" cleanly); they are converted to null/number on submit.
   const [overrides, setOverrides] = useState<Record<OverrideKey, string>>(() => {
@@ -170,27 +186,54 @@ function StrategyModal({
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-muted-foreground mb-1">Delta Trading Pair</label>
-              <input
-                value={form.tradingPair}
-                onChange={e => setForm(f => ({ ...f, tradingPair: e.target.value }))}
+          {/* Base asset — single source of truth for which coin this strategy trades.
+              The dispatcher auto-derives the per-exchange symbol (BTC → BTCUSD on
+              Delta, BTCUSDT on Binance) so adding a new exchange later doesn't
+              require any per-strategy reconfiguration. */}
+          <div>
+            <label className="block text-xs font-medium text-muted-foreground mb-1">Base Asset *</label>
+            <div className="grid grid-cols-[1fr_auto] gap-2">
+              <select
+                value={isCustomBase ? "__custom__" : baseAssetUpper}
+                onChange={e => {
+                  const v = e.target.value;
+                  if (v === "__custom__") {
+                    setForm(f => ({ ...f, baseAsset: "" }));
+                  } else {
+                    setForm(f => ({ ...f, baseAsset: v }));
+                  }
+                }}
                 className="w-full px-3 py-1.5 text-sm bg-background border border-input rounded focus:outline-none focus:ring-1 focus:ring-primary font-mono"
-                placeholder="ETHUSD"
-              />
-              <p className="mt-1 text-[10px] text-muted-foreground">Delta Exchange symbol (leave blank if not trading on Delta)</p>
+              >
+                <option value="">— select coin —</option>
+                {COMMON_BASE_ASSETS.map(c => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+                <option value="__custom__">Custom…</option>
+              </select>
+              {(isCustomBase || (!baseAssetUpper && form.baseAsset !== undefined)) && (
+                <input
+                  value={form.baseAsset || ""}
+                  onChange={e => setForm(f => ({ ...f, baseAsset: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "") }))}
+                  className="w-32 px-3 py-1.5 text-sm bg-background border border-input rounded focus:outline-none focus:ring-1 focus:ring-primary font-mono"
+                  placeholder="e.g. PEPE"
+                  maxLength={12}
+                />
+              )}
             </div>
-            <div>
-              <label className="block text-xs font-medium text-muted-foreground mb-1">Binance Symbol</label>
-              <input
-                value={form.binanceSymbol}
-                onChange={e => setForm(f => ({ ...f, binanceSymbol: e.target.value.toUpperCase() }))}
-                className="w-full px-3 py-1.5 text-sm bg-background border border-input rounded focus:outline-none focus:ring-1 focus:ring-primary font-mono"
-                placeholder="ETHUSDT"
-              />
-              <p className="mt-1 text-[10px] text-muted-foreground">Binance USD-M Futures symbol (leave blank if not trading on Binance)</p>
-            </div>
+            {baseAssetUpper ? (
+              <p className="mt-1.5 text-[11px] text-muted-foreground">
+                Auto-derived: <span className="font-mono text-primary">{derivedDelta}</span> on Delta, <span className="font-mono text-primary">{derivedBinance}</span> on Binance.
+                {' '}When you add new exchanges later, this strategy will trade on them automatically.
+              </p>
+            ) : (
+              <p className="mt-1.5 text-[11px] text-muted-foreground">
+                Pick the coin this strategy trades. The right symbol per exchange is filled in for you.
+              </p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-muted-foreground mb-1">Timeframe</label>
               <input
@@ -209,6 +252,51 @@ function StrategyModal({
                 placeholder="1"
               />
             </div>
+          </div>
+
+          {/* Per-exchange overrides — only needed for non-standard symbols. */}
+          <div className="border border-border rounded-lg overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowOverrideSymbols(v => !v)}
+              className="w-full flex items-center justify-between px-4 py-2.5 bg-muted/30 hover:bg-muted/50 transition-colors text-left"
+            >
+              <div>
+                <p className="text-sm font-medium text-foreground">Per-exchange symbol overrides</p>
+                <p className="text-[11px] text-muted-foreground">
+                  Optional. Use only when the auto-derived symbol is wrong (inverse perps, non-USDT quote, etc.).
+                </p>
+              </div>
+              <span className="text-xs text-muted-foreground">{showOverrideSymbols ? "Hide" : "Edit"}</span>
+            </button>
+            {showOverrideSymbols && (
+              <div className="p-4 grid grid-cols-2 gap-3 bg-background">
+                <div>
+                  <label className="block text-[11px] font-medium text-muted-foreground mb-1">Delta override</label>
+                  <input
+                    value={form.tradingPair}
+                    onChange={e => setForm(f => ({ ...f, tradingPair: e.target.value.toUpperCase() }))}
+                    className="w-full px-2.5 py-1.5 text-sm bg-background border border-input rounded focus:outline-none focus:ring-1 focus:ring-primary font-mono"
+                    placeholder={derivedDelta || "ETHUSD"}
+                  />
+                  <p className="mt-1 text-[10px] text-muted-foreground">
+                    {form.tradingPair ? "Will be sent as-is to Delta." : `Empty → uses ${derivedDelta || "auto-derived"}.`}
+                  </p>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-muted-foreground mb-1">Binance override</label>
+                  <input
+                    value={form.binanceSymbol}
+                    onChange={e => setForm(f => ({ ...f, binanceSymbol: e.target.value.toUpperCase() }))}
+                    className="w-full px-2.5 py-1.5 text-sm bg-background border border-input rounded focus:outline-none focus:ring-1 focus:ring-primary font-mono"
+                    placeholder={derivedBinance || "ETHUSDT"}
+                  />
+                  <p className="mt-1 text-[10px] text-muted-foreground">
+                    {form.binanceSymbol ? "Will be sent as-is to Binance." : `Empty → uses ${derivedBinance || "auto-derived"}.`}
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2">

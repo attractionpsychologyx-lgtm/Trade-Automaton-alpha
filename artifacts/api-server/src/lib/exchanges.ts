@@ -107,24 +107,64 @@ export async function placeExchangeOrder(
 }
 
 /**
- * Per-strategy symbol resolver. A single strategy can list a different
- * symbol per exchange (e.g. "ETHUSD" on Delta, "ETHUSDT" on Binance).
- * Returns null when the strategy is not configured for the given exchange,
- * so the webhook dispatcher can skip those subscribers cleanly.
+ * Derive the default symbol for an exchange from a bare base asset code.
+ * This is the convention used when no per-exchange override is set on the
+ * strategy.
+ *
+ *   Delta Exchange (USD-quoted perps)      → `${BASE}USD`   ("ETHUSD")
+ *   Binance USD-M Futures (USDT-quoted)    → `${BASE}USDT`  ("ETHUSDT")
+ *
+ * To add a new exchange in the future, add a `case` here — no changes are
+ * needed to the strategy form or the dispatcher.
+ */
+export function deriveSymbolFromBaseAsset(
+  exchange: string | null | undefined,
+  baseAsset: string | null | undefined,
+): string | null {
+  if (!baseAsset) return null;
+  const base = baseAsset.trim().toUpperCase();
+  if (!base) return null;
+  switch (normalise(exchange)) {
+    case "binance_futures":
+      return `${base}USDT`;
+    case "delta_exchange":
+    default:
+      return `${base}USD`;
+  }
+}
+
+/**
+ * Per-strategy symbol resolver. Resolution order:
+ *   1. Per-exchange override on the strategy (`tradingPair` for Delta,
+ *      `binanceSymbol` for Binance). Used when the convention below
+ *      doesn't apply (inverse perps, non-USDT quote, etc.).
+ *   2. Convention-derived from `baseAsset` (e.g. ETH → ETHUSD on Delta,
+ *      ETHUSDT on Binance). This is the "set one field, works on every
+ *      exchange" path.
+ *   3. NULL → strategy isn't configured for this exchange; the webhook
+ *      dispatcher skips subscribers on it.
  */
 export function resolveSymbolForExchange(
   exchange: string | null | undefined,
-  strategy: { tradingPair: string | null; binanceSymbol: string | null },
+  strategy: {
+    tradingPair: string | null;
+    binanceSymbol: string | null;
+    baseAsset?: string | null;
+  },
 ): string | null {
-  switch (normalise(exchange)) {
-    case "binance_futures":
-      return strategy.binanceSymbol && strategy.binanceSymbol.trim() !== ""
-        ? strategy.binanceSymbol
-        : null;
-    case "delta_exchange":
-    default:
-      return strategy.tradingPair && strategy.tradingPair.trim() !== ""
-        ? strategy.tradingPair
-        : null;
-  }
+  const override = (() => {
+    switch (normalise(exchange)) {
+      case "binance_futures":
+        return strategy.binanceSymbol && strategy.binanceSymbol.trim() !== ""
+          ? strategy.binanceSymbol
+          : null;
+      case "delta_exchange":
+      default:
+        return strategy.tradingPair && strategy.tradingPair.trim() !== ""
+          ? strategy.tradingPair
+          : null;
+    }
+  })();
+  if (override) return override;
+  return deriveSymbolFromBaseAsset(exchange, strategy.baseAsset ?? null);
 }

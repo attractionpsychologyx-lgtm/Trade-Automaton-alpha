@@ -189,7 +189,7 @@ async function executeTradesForUsers(
    * (e.g. ETHUSDT). When NULL (legacy non-strategy webhook), the `symbol`
    * argument above is used as-is for every key.
    */
-  strategyForSymbolMap: { tradingPair: string | null; binanceSymbol: string | null } | null = null,
+  strategyForSymbolMap: { tradingPair: string | null; binanceSymbol: string | null; baseAsset?: string | null } | null = null,
 ): Promise<{ tradesExecuted: number; errors: number }> {
   let tradesExecuted = 0;
   let errors = 0;
@@ -698,7 +698,7 @@ router.post("/webhook/tradingview/:strategySlug", async (req, res): Promise<void
       strategy.name,
       receivedAt,
       signalIntent === "exit",
-      { tradingPair: strategy.tradingPair, binanceSymbol: strategy.binanceSymbol },
+      { tradingPair: strategy.tradingPair, binanceSymbol: strategy.binanceSymbol, baseAsset: strategy.baseAsset },
     );
   });
 });

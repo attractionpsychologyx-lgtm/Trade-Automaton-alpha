@@ -7,12 +7,21 @@ export const strategiesTable = pgTable("strategies", {
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
   description: text("description"),
+  // Base asset for the strategy (e.g. "BTC", "ETH", "SOL"). When set, the
+  // dispatcher auto-derives the per-exchange symbol on the fly:
+  //   Delta Exchange    → `${BASE}USD`   (e.g. "ETHUSD")
+  //   Binance USD-M Fut → `${BASE}USDT`  (e.g. "ETHUSDT")
+  // This means an admin can set ONE base asset and the same strategy works
+  // on every supported exchange (current and future) without per-exchange
+  // configuration. The per-exchange override fields below let an admin pin
+  // a specific symbol when the default convention doesn't apply (e.g. inverse
+  // perps, perpetual vs spot, non-USDT quote, etc.).
+  baseAsset: text("base_asset"),
+
+  // Per-exchange symbol overrides. NULL means "use baseAsset to derive".
+  // When set, this exact value is sent to the exchange and overrides the
+  // baseAsset-derived default for that exchange only.
   tradingPair: text("trading_pair"),
-  // Per-exchange symbol mapping. `tradingPair` is the Delta Exchange symbol
-  // (e.g. "ETHUSD"); `binanceSymbol` is the Binance USD-M Futures symbol
-  // (e.g. "ETHUSDT"). NULL means the strategy is NOT enabled on that
-  // exchange — the webhook dispatcher will skip subscribers whose connected
-  // account is on an exchange the strategy doesn't have a symbol for.
   binanceSymbol: text("binance_symbol"),
   timeframe: text("timeframe"),
   defaultQuantity: text("default_quantity").notNull().default("1"),
