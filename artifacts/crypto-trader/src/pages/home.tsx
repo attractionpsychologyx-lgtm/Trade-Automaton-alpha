@@ -167,12 +167,12 @@ export default function HomePage() {
           </div>
 
           <h1 className="text-4xl sm:text-5xl md:text-6xl font-extrabold text-foreground mb-5 sm:mb-6 leading-[1.1] tracking-tight">
-            Trade crypto<br />
-            <span className="text-primary">while you sleep.</span>
+            Automate your crypto trading<br />
+            <span className="text-primary">with smart tools.</span>
           </h1>
 
           <p className="text-base sm:text-lg text-muted-foreground max-w-xl mx-auto mb-8 sm:mb-10 leading-relaxed">
-            Connect your exchange, pick a strategy, and let ALPHARAPID handle the trades for you — 24/7.
+            Connect your exchange, pick a strategy, and let ALPHARAPID handle trade execution for you — 24/7.
           </p>
 
           <div className="flex flex-col sm:flex-row gap-3 justify-center max-w-md mx-auto sm:max-w-none">
