@@ -1,0 +1,65 @@
+Build and modify my website (alpharapid.com) as a compliant SaaS platform so it can pass Razorpay approval.
+
+STRICT REQUIREMENTS:
+
+1. BUSINESS POSITIONING:
+
+* Clearly present AlphaRapid as a "Software as a Service (SaaS)" platform.
+* Add visible text: "AlphaRapid is a trading automation software only. We do NOT provide financial advice, brokerage, or investment services."
+* Add: "We do not hold user funds. All trades are executed via user-connected third-party exchanges."
+
+2. DISCLAIMERS (VERY IMPORTANT):
+
+* Add a strong disclaimer section on homepage and footer:
+  "Trading involves risk. AlphaRapid does not guarantee profits or returns."
+  "Users are fully responsible for their trading decisions."
+* Remove or avoid any wording related to:
+
+  * guaranteed profit
+  * daily income
+  * signals
+  * assured returns
+
+3. REQUIRED LEGAL PAGES:
+   Create and link in footer:
+
+* Terms and Conditions
+* Privacy Policy
+* Refund and Cancellation Policy
+* Contact Us (with email and address)
+
+4. PAYMENT STRUCTURE:
+
+* Show pricing as "Software Subscription Plans"
+* Avoid words like "investment", "trading profit", "earn money"
+* Payment button should say: "Subscribe" not "Invest"
+
+5. CONTENT CLEANUP:
+
+* Remove any aggressive marketing claims
+* Keep language neutral and software-focused
+* Add "For educational and automation purposes only"
+
+6. KYC & CONTACT:
+
+* Add clear contact email and support system
+* Add business name and registered details in footer
+
+7. UI CHANGES:
+
+* Add footer with all policy links
+* Add About Us section explaining SaaS nature
+* Add FAQ section clarifying:
+
+  * We are not an exchange
+  * We do not manage funds
+  * We do not guarantee profit
+
+8. COMPLIANCE OPTIMIZATION:
+
+* Ensure website looks like a tech SaaS product (like tools/software)
+* NOT like a trading or investment platform
+* Keep design clean, professional, and neutral
+
+GOAL:
+Make the website fully compliant for Razorpay approval under SaaS/software category and avoid high-risk financial classification.

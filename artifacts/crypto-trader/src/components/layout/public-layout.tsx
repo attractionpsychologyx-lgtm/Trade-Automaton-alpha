@@ -154,9 +154,19 @@ function PublicFooter() {
             </ul>
           </div>
         </div>
-        <div className="border-t border-white/8 pt-6 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <p className="text-xs text-muted-foreground">© {new Date().getFullYear()} ALPHARAPID. All rights reserved.</p>
-          <p className="text-xs text-muted-foreground">Algo trading software · Not investment advice</p>
+        <div className="border-t border-white/8 pt-6 space-y-3">
+          <div className="text-center sm:text-left text-xs text-muted-foreground leading-relaxed">
+            <p className="font-semibold text-foreground">ALPHARAPID — Trading Automation Software (SaaS)</p>
+            <p>Registered in India · Support: <a href="mailto:support@alpharapid.com" className="hover:text-foreground underline">support@alpharapid.com</a></p>
+            <p className="mt-1">
+              ALPHARAPID is a software vendor only. We do not provide financial, investment, brokerage, or tax advice and we do not hold user funds.
+              All trades execute on third-party exchanges via API keys controlled by the user.
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-white/5">
+            <p className="text-xs text-muted-foreground">© {new Date().getFullYear()} ALPHARAPID. All rights reserved.</p>
+            <p className="text-xs text-muted-foreground">For educational and automation purposes only · Not investment advice</p>
+          </div>
         </div>
         <p className="text-[10px] text-muted-foreground/70 leading-relaxed text-center mt-4 max-w-3xl mx-auto">
           <strong className="text-amber-400/80">Risk warning:</strong> Cryptocurrency trading involves substantial risk and may not be suitable for all investors.

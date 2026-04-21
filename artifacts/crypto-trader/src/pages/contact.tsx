@@ -59,8 +59,12 @@ export default function ContactPage() {
                 },
                 {
                   icon: MapPin,
-                  title: "Location",
-                  lines: ["India", "Serving Delta Exchange traders nationwide"],
+                  title: "Registered Business",
+                  lines: [
+                    "ALPHARAPID — Trading Automation Software (SaaS)",
+                    "Registered in India",
+                    "Software vendor only · Non-custodial · Not a broker or exchange",
+                  ],
                 },
               ].map(({ icon: Icon, title, lines }) => (
                 <div key={title} className="flex gap-4 p-4 rounded-xl border border-border bg-card">

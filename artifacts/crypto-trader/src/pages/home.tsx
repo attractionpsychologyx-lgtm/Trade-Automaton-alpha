@@ -51,10 +51,12 @@ const FEATURES = [
 ];
 
 const FAQS = [
-  { q: "What is ALPHARAPID?", a: "A monthly SaaS subscription that automates repetitive trade-execution tasks on the exchange you already use. We're a software vendor, not a broker or fund." },
-  { q: "Is my money safe?", a: "Yes. Funds never leave your exchange. API keys are AES-256 encrypted and limited to Read + Trade — never Withdraw." },
-  { q: "Which exchanges are supported?", a: "All major centralized exchanges: Binance, Bybit, OKX, Kraken, Coinbase, MEXC, KuCoin, Delta, Bitget and more." },
-  { q: "Can I cancel anytime?", a: "Yes. Cancel from your dashboard. Your settings and history are preserved if you ever come back." },
+  { q: "What is ALPHARAPID?", a: "A monthly Software-as-a-Service (SaaS) subscription that automates trade-execution tasks on the third-party exchange you already use. We are a software vendor — not a broker, exchange, fund manager, or investment advisor." },
+  { q: "Are you an exchange or broker?", a: "No. ALPHARAPID is automation software only. All orders are placed on your own account at a third-party exchange (Delta Exchange, Binance, etc.) using API keys you control." },
+  { q: "Do you hold or manage my funds?", a: "No. We are non-custodial — your funds never leave your exchange wallet. API keys are restricted to Read + Trade permissions; we cannot withdraw funds." },
+  { q: "Do you guarantee profit or returns?", a: "No. ALPHARAPID does not guarantee any profit, return, or trading outcome. Crypto trading involves substantial risk and you may lose part or all of your capital. Past performance of any algorithm is not a reliable indicator of future results." },
+  { q: "Is this financial or investment advice?", a: "No. Nothing on this platform constitutes financial, investment, tax, or legal advice. The software is provided for educational and automation purposes only." },
+  { q: "Can I cancel anytime?", a: "Yes. Cancel from your dashboard at any time. Your settings and history are preserved if you ever return." },
 ];
 
 function FaqItem({ q, a }: { q: string; a: string }) {
@@ -219,6 +221,30 @@ export default function HomePage() {
           </div>
         </section>
       )}
+
+      {/* ── SAAS POSITIONING / COMPLIANCE BANNER ─────────── */}
+      <section className="px-4 sm:px-6 mt-6 mb-2">
+        <div className="max-w-4xl mx-auto border border-border bg-card/60 rounded-2xl p-5 sm:p-6">
+          <div className="flex items-start gap-3">
+            <Shield className="w-5 h-5 text-primary shrink-0 mt-0.5" />
+            <div className="space-y-2 text-sm leading-relaxed">
+              <p className="text-foreground font-semibold">
+                ALPHARAPID is a Software-as-a-Service (SaaS) automation platform.
+              </p>
+              <p className="text-muted-foreground">
+                We are a <strong className="text-foreground">software vendor only</strong> — not a broker, exchange, fund manager,
+                or investment advisor. We do <strong className="text-foreground">not</strong> provide financial, investment, or tax advice.
+                We do <strong className="text-foreground">not</strong> hold user funds; all trades are executed on your own account
+                at a third-party exchange via API keys you control.
+              </p>
+              <p className="text-xs text-muted-foreground/80">
+                Trading involves substantial risk. ALPHARAPID does not guarantee profits, returns, or any specific trading outcome.
+                Users are fully responsible for their own trading decisions. For educational and automation purposes only.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* ── HOW IT WORKS ─────────────────────────────────── */}
       <section className="py-14 sm:py-20 px-4 sm:px-6 border-t border-border">
