@@ -11,7 +11,48 @@ import { enqueueTradeBatch, isTransientFailure, withRetry } from "../lib/tradeQu
 
 const router: IRouter = Router();
 
-const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET || process.env.SESSION_SECRET || "webhook-secret";
+/**
+ * Legacy webhook secret. The modern per-strategy endpoint uses
+ * `strategy.webhookSecret` from the DB (random, per-strategy) and is the
+ * recommended path. The legacy endpoint still requires an explicit
+ * WEBHOOK_SECRET — we no longer fall back to SESSION_SECRET (different
+ * trust boundary) and we never use a hardcoded default.
+ *
+ * If WEBHOOK_SECRET is missing, the legacy endpoint refuses every request
+ * with 503 instead of silently accepting a known/guessable secret.
+ */
+const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET ?? null;
+if (!WEBHOOK_SECRET) {
+  logger.warn(
+    "WEBHOOK_SECRET is not set — legacy /api/webhook/tradingview endpoint will refuse all requests. " +
+    "Use per-strategy webhook URLs (/api/webhook/tradingview/:slug) which carry their own per-strategy secret.",
+  );
+}
+
+/**
+ * Cross-request idempotency cache for the strategy-bound webhook.
+ *
+ * TradingView frequently retries the same alert (network blips, 5xx from us,
+ * its own internal retries) and the previous version of this code derived the
+ * client-order-id from `webhookLogId`, which is fresh on every retry — meaning
+ * duplicate signals could place duplicate orders.
+ *
+ * Now we hash (strategyId, action, symbol, quantity, price, algorithm) and
+ * cache the resulting `webhookLogId` for `DEDUP_TTL_MS`. A repeat within the
+ * window is acknowledged with the original log id and skips fan-out entirely.
+ */
+const DEDUP_TTL_MS = 60_000;
+type DedupEntry = { webhookLogId: number; expiresAt: number };
+const recentWebhookDedup = new Map<string, DedupEntry>();
+function dedupKey(parts: Array<string | number | null | undefined>): string {
+  return parts.map(p => (p === null || p === undefined ? "" : String(p))).join("|");
+}
+function pruneDedupCache(now: number) {
+  if (recentWebhookDedup.size < 256) return;
+  for (const [k, v] of recentWebhookDedup) {
+    if (v.expiresAt <= now) recentWebhookDedup.delete(k);
+  }
+}
 
 /** Per-trade retry tuning. Kept conservative so we never hammer the exchange. */
 const TRADE_RETRY_ATTEMPTS = 3;
@@ -282,11 +323,17 @@ async function executeTradesForUsers(
         return userQty * multiplier;
       })();
 
-      // Idempotency key: scoped per (webhookLog, user, apiKey) so TradingView's
-      // automatic retries of the same signal can never produce duplicate orders.
-      // Different signals always get different webhookLogId values, so legitimate
-      // back-to-back trades are never blocked.
-      const clientOrderId = `wl${webhookLogId}-u${user.id}-k${apiKey.id}`;
+      // Idempotency key: scoped per (signal-content, user, apiKey). We hash
+      // strategy + action + symbol + qty + price + algo so a TradingView
+      // retry of the same alert always produces the same client_order_id —
+      // the exchange will reject the duplicate even if our in-memory dedup
+      // cache has been evicted (process restart, > DEDUP_TTL_MS, etc.).
+      // Legitimate back-to-back signals differ on at least one field
+      // (typically action or quantity), so they get distinct ids.
+      const sigKey = dedupKey([strategyId ?? "legacy", action, symbol, quantity ?? "", price ?? "", algorithm ?? ""]);
+      let sigHash = 0;
+      for (let i = 0; i < sigKey.length; i++) sigHash = ((sigHash << 5) - sigHash + sigKey.charCodeAt(i)) | 0;
+      const clientOrderId = `s${(sigHash >>> 0).toString(36)}-u${user.id}-k${apiKey.id}`;
 
       const result = await withRetry(
         async () => {
@@ -367,16 +414,28 @@ async function executeTradesForUsers(
 
       const tradeStatus = result.success ? "success" : "failed";
 
-      await pushNotification(user.id, {
-        type: "trade_executed",
-        strategyName,
-        symbol: perKeySymbol,
-        action,
-        status: tradeStatus,
-        quantity: tradeQuantity.toString(),
-        timestamp: new Date().toISOString(),
-        strategyId,
-      });
+      // Notification delivery MUST NOT affect trade-execution accounting.
+      // A failure to insert the notification row (DB hiccup, etc.) used to
+      // bubble up into the surrounding try/catch and mark the trade as
+      // failed even when the exchange order had succeeded — corrupting the
+      // user's PnL view. Swallow + log instead.
+      try {
+        await pushNotification(user.id, {
+          type: "trade_executed",
+          strategyName,
+          symbol: perKeySymbol,
+          action,
+          status: tradeStatus,
+          quantity: tradeQuantity.toString(),
+          timestamp: new Date().toISOString(),
+          strategyId,
+        });
+      } catch (notifErr) {
+        logger.warn(
+          { userId: user.id, err: notifErr instanceof Error ? notifErr.message : String(notifErr) },
+          "pushNotification failed (non-fatal, trade outcome unchanged)",
+        );
+      }
 
       if (result.success) {
         tradesExecuted++;
@@ -482,6 +541,20 @@ async function executeTradesForUsers(
 
 router.post("/webhook/tradingview", async (req, res): Promise<void> => {
   const receivedAt = Date.now();
+
+  // Refuse the legacy endpoint entirely if no WEBHOOK_SECRET is configured.
+  // We will NOT silently fall back to a guessable default — all callers
+  // should migrate to the per-strategy /webhook/tradingview/:slug endpoint
+  // which carries its own random per-strategy secret stored in the DB.
+  if (!WEBHOOK_SECRET) {
+    res.status(503).json({
+      error: "Legacy webhook disabled",
+      message:
+        "WEBHOOK_SECRET is not configured. Use the per-strategy webhook URL shown in the Strategies admin UI.",
+    });
+    return;
+  }
+
   const normalised = normalisePayload(req.body);
 
   const parsed = TradingViewWebhookBody.safeParse(normalised);
@@ -617,6 +690,28 @@ router.post("/webhook/tradingview/:strategySlug", async (req, res): Promise<void
 
   req.log.info({ action, symbol, strategySlug }, "TradingView strategy webhook received");
 
+  // Cross-request idempotency: TradingView retries the same alert on network
+  // hiccups. If we've seen the same (strategy, action, symbol, qty, price,
+  // algo) combo within DEDUP_TTL_MS, ack the original log id and skip
+  // fan-out so we never place a duplicate order.
+  const now = Date.now();
+  pruneDedupCache(now);
+  const dKey = dedupKey([strategy.id, action, symbol, quantity ?? "", price ?? "", algorithm ?? ""]);
+  const existing = recentWebhookDedup.get(dKey);
+  if (existing && existing.expiresAt > now) {
+    req.log.warn({ strategySlug, dedupOf: existing.webhookLogId }, "Duplicate webhook suppressed");
+    res.status(202).json({
+      received: true,
+      webhookLogId: existing.webhookLogId,
+      queued: false,
+      duplicate: true,
+      strategy: strategy.slug,
+      receivedInMs: Date.now() - receivedAt,
+      message: `Duplicate of webhook ${existing.webhookLogId}; suppressed to prevent re-execution`,
+    });
+    return;
+  }
+
   const [webhookLog] = await db
     .insert(webhookLogsTable)
     .values({
@@ -631,6 +726,8 @@ router.post("/webhook/tradingview/:strategySlug", async (req, res): Promise<void
       errors: 0,
     })
     .returning();
+
+  recentWebhookDedup.set(dKey, { webhookLogId: webhookLog.id, expiresAt: now + DEDUP_TTL_MS });
 
   // Respond immediately — the heavy work (DB join + N exchange calls) runs
   // on the next event-loop tick after this response is flushed.

@@ -30,27 +30,50 @@ const STATIC_URLS = [
   { loc: "/cookies",                priority: 0.3,  changefreq: "yearly" },
 ];
 
+function escapeXml(s) {
+  return String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function safeIsoDate(value, fallback) {
+  try {
+    const d = new Date(value);
+    if (!Number.isFinite(d.getTime())) return fallback;
+    return d.toISOString().slice(0, 10);
+  } catch {
+    return fallback;
+  }
+}
+
 async function fetchBlogSlugs() {
   if (!process.env.DATABASE_URL) return [];
+  let client;
   try {
     const { default: pg } = await import("pg");
-    const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    client = new pg.Client({ connectionString: process.env.DATABASE_URL });
     await client.connect();
     const r = await client.query(
       "SELECT slug, COALESCE(updated_at, published_at, created_at) AS lastmod FROM blog_posts WHERE is_published = true ORDER BY published_at DESC",
     );
-    await client.end();
     return r.rows;
   } catch (e) {
     console.warn("[sitemap] could not read blog_posts, skipping dynamic entries:", e.message);
     return [];
+  } finally {
+    if (client) {
+      try { await client.end(); } catch { /* swallow */ }
+    }
   }
 }
 
 function urlEntry({ loc, lastmod, priority, changefreq }) {
-  const parts = [`  <url>`, `    <loc>${SITE}${loc}</loc>`];
-  if (lastmod) parts.push(`    <lastmod>${new Date(lastmod).toISOString().slice(0, 10)}</lastmod>`);
-  if (changefreq) parts.push(`    <changefreq>${changefreq}</changefreq>`);
+  const parts = [`  <url>`, `    <loc>${escapeXml(SITE + loc)}</loc>`];
+  if (lastmod) parts.push(`    <lastmod>${escapeXml(lastmod)}</lastmod>`);
+  if (changefreq) parts.push(`    <changefreq>${escapeXml(changefreq)}</changefreq>`);
   if (priority != null) parts.push(`    <priority>${priority.toFixed(1)}</priority>`);
   parts.push(`  </url>`);
   return parts.join("\n");
@@ -63,7 +86,7 @@ const all = [
   ...STATIC_URLS.map(u => ({ ...u, lastmod: today })),
   ...blogSlugs.map(b => ({
     loc: `/blog/${b.slug}`,
-    lastmod: b.lastmod ?? today,
+    lastmod: safeIsoDate(b.lastmod, today),
     changefreq: "monthly",
     priority: 0.7,
   })),
