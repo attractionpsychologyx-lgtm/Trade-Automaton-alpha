@@ -157,7 +157,8 @@ function PublicFooter() {
         <div className="border-t border-white/8 pt-6 space-y-3">
           <div className="text-center sm:text-left text-xs text-muted-foreground leading-relaxed">
             <p className="font-semibold text-foreground">ALPHARAPID — Trading Automation Software (SaaS)</p>
-            <p>Registered in India · Support: <a href="mailto:support@alpharapid.com" className="hover:text-foreground underline">support@alpharapid.com</a></p>
+            <p>Jai Mala Niwas, Ward No. 17, Gautam Nagar, Saharsa, Bihar, India 852201</p>
+            <p>Support: <a href="mailto:support@alpharapid.com" className="hover:text-foreground underline">support@alpharapid.com</a></p>
             <p className="mt-1">
               ALPHARAPID is a software vendor only. We do not provide financial, investment, brokerage, or tax advice and we do not hold user funds.
               All trades execute on third-party exchanges via API keys controlled by the user.

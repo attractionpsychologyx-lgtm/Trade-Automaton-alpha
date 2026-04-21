@@ -62,8 +62,9 @@ export default function ContactPage() {
                   title: "Registered Business",
                   lines: [
                     "ALPHARAPID — Trading Automation Software (SaaS)",
-                    "Registered in India",
-                    "Software vendor only · Non-custodial · Not a broker or exchange",
+                    "Jai Mala Niwas, Ward No. 17",
+                    "Gautam Nagar, Saharsa",
+                    "Bihar, India — 852201",
                   ],
                 },
               ].map(({ icon: Icon, title, lines }) => (
