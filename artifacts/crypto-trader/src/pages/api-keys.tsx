@@ -25,6 +25,110 @@ function quantityPlaceholder(exchange: string): string {
   return exchange === "binance_futures" ? "0.01" : "1";
 }
 
+/**
+ * Per-exchange contract-size cheat sheet. Each exchange uses a different unit
+ * convention for "1 unit of quantity" — Delta uses fixed-size contracts (so
+ * "1" doesn't mean 1 coin), Binance uses the base asset directly. This data
+ * is shown to the user verbatim when they connect an account so they know
+ * exactly how many "units" map to the coin amount they actually want to trade.
+ *
+ * Sources:
+ *   Delta Exchange contract sizes (perpetuals):
+ *     https://www.delta.exchange/contracts
+ *   Binance USD-M Futures filters (LOT_SIZE / MIN_NOTIONAL):
+ *     https://www.binance.com/en/support/faq/quantitative-rules-for-position-limit-of-binance-futures-9b2918e2c4d24a6f9e5c7a6c8b2c3d4e
+ *
+ * Update this table when contract specs change on either exchange.
+ */
+type SizingRow = { coin: string; unitMeans: string; toGetOneCoin: string };
+const SIZING_BY_EXCHANGE: Record<"delta_exchange" | "binance_futures", {
+  unitName: string;
+  summary: string;
+  rows: SizingRow[];
+  minOrder: string;
+  notes: string[];
+}> = {
+  delta_exchange: {
+    unitName: "contracts",
+    summary: "On Delta the quantity is the number of CONTRACTS, not the coin amount. Each contract has a fixed coin size — see the table below.",
+    rows: [
+      { coin: "BTC",  unitMeans: "1 contract = 0.001 BTC",  toGetOneCoin: "1000 contracts = 1 BTC" },
+      { coin: "ETH",  unitMeans: "1 contract = 0.01 ETH",   toGetOneCoin: "100 contracts = 1 ETH" },
+      { coin: "SOL",  unitMeans: "1 contract = 1 SOL",      toGetOneCoin: "1 contract = 1 SOL" },
+      { coin: "BNB",  unitMeans: "1 contract = 0.1 BNB",    toGetOneCoin: "10 contracts = 1 BNB" },
+      { coin: "XRP",  unitMeans: "1 contract = 10 XRP",     toGetOneCoin: "1 contract = 10 XRP" },
+      { coin: "DOGE", unitMeans: "1 contract = 100 DOGE",   toGetOneCoin: "1 contract = 100 DOGE" },
+    ],
+    minOrder: "1 contract (whole numbers only — no fractions)",
+    notes: [
+      "Quantities must be whole numbers (1, 2, 50, 1000…).",
+      "Sizes above are for USD-quoted perpetuals — verify on delta.exchange/contracts before trading less common pairs.",
+    ],
+  },
+  binance_futures: {
+    unitName: "coin units",
+    summary: "On Binance USD-M Futures the quantity is the actual coin amount (e.g. 0.01 means 0.01 BTC). Each symbol has a minimum step size and a minimum notional value.",
+    rows: [
+      { coin: "BTCUSDT",  unitMeans: "Step 0.001 BTC",  toGetOneCoin: "Min notional ≈ $100 (0.001 BTC)" },
+      { coin: "ETHUSDT",  unitMeans: "Step 0.001 ETH",  toGetOneCoin: "Min notional ≈ $20 (≈0.005 ETH)" },
+      { coin: "SOLUSDT",  unitMeans: "Step 1 SOL",      toGetOneCoin: "Min order = 1 SOL" },
+      { coin: "BNBUSDT",  unitMeans: "Step 0.01 BNB",   toGetOneCoin: "Min notional ≈ $5" },
+      { coin: "XRPUSDT",  unitMeans: "Step 0.1 XRP",    toGetOneCoin: "Min notional ≈ $5" },
+      { coin: "DOGEUSDT", unitMeans: "Step 1 DOGE",     toGetOneCoin: "Min notional ≈ $5" },
+    ],
+    minOrder: "Varies per symbol — Binance rejects orders below the LOT_SIZE step or MIN_NOTIONAL value (≈ $5–$100).",
+    notes: [
+      "Quantity is rounded DOWN to the symbol's step size before sending — set a clean value like 0.01, 0.05, 0.1.",
+      "If your order is rejected with code -1111 or -1013, your quantity is below the symbol's minimum.",
+    ],
+  },
+};
+
+function SizingGuide({ exchange }: { exchange: "delta_exchange" | "binance_futures" }) {
+  const guide = SIZING_BY_EXCHANGE[exchange];
+  return (
+    <div className="bg-primary/5 border border-primary/20 rounded-lg p-3.5 text-xs">
+      <div className="flex items-center gap-2 mb-2">
+        <Info className="w-3.5 h-3.5 text-primary shrink-0" />
+        <p className="font-semibold text-foreground">
+          How quantity works on {exchange === "binance_futures" ? "Binance USD-M Futures" : "Delta Exchange"}
+        </p>
+      </div>
+      <p className="text-muted-foreground mb-3 leading-relaxed">{guide.summary}</p>
+
+      <div className="rounded border border-border overflow-hidden bg-background/50 mb-3">
+        <table className="w-full text-[11px]">
+          <thead className="bg-muted/40">
+            <tr className="text-left text-muted-foreground">
+              <th className="px-2.5 py-1.5 font-medium">Coin</th>
+              <th className="px-2.5 py-1.5 font-medium">1 unit means</th>
+              <th className="px-2.5 py-1.5 font-medium">Reference</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {guide.rows.map((row) => (
+              <tr key={row.coin}>
+                <td className="px-2.5 py-1.5 font-mono font-semibold text-foreground">{row.coin}</td>
+                <td className="px-2.5 py-1.5 font-mono text-foreground">{row.unitMeans}</td>
+                <td className="px-2.5 py-1.5 text-muted-foreground">{row.toGetOneCoin}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <p className="text-[11px] text-muted-foreground mb-1.5">
+        <span className="font-medium text-foreground">Minimum order:</span> {guide.minOrder}
+      </p>
+      <ul className="text-[11px] text-muted-foreground space-y-0.5 list-disc pl-4">
+        {guide.notes.map((n) => (
+          <li key={n}>{n}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 interface ListResponse {
   keys: ApiKeyDto[];
   limit: number;
@@ -82,6 +186,7 @@ function AccountCard({ apiKey, onChanged }: { apiKey: ApiKeyDto; onChanged: () =
   const [qtyDraft, setQtyDraft] = useState<string>(apiKey.tradeQuantity ?? "");
   const [qtySaved, setQtySaved] = useState(false);
   const [qtyError, setQtyError] = useState("");
+  const [showSizingGuide, setShowSizingGuide] = useState(false);
 
   const verify = useMutation({
     mutationFn: () => apiFetch<VerifyResult>(`/api-keys/${apiKey.id}/verify`, { method: "POST" }),
@@ -214,12 +319,27 @@ function AccountCard({ apiKey, onChanged }: { apiKey: ApiKeyDto; onChanged: () =
             {updateQty.isPending ? "Saving…" : "Save"}
           </button>
         </div>
-        <p className="text-[10px] text-muted-foreground mt-1">
-          {quantityHint(apiKey.exchange)}
-          {(apiKey.tradeQuantity == null || apiKey.tradeQuantity === "") && " · Currently using your account default"}
-        </p>
+        <div className="flex items-center justify-between gap-2 mt-1">
+          <p className="text-[10px] text-muted-foreground">
+            {quantityHint(apiKey.exchange)}
+            {(apiKey.tradeQuantity == null || apiKey.tradeQuantity === "") && " · Currently using your account default"}
+          </p>
+          <button
+            type="button"
+            onClick={() => setShowSizingGuide((v) => !v)}
+            className="flex items-center gap-1 text-[10px] text-primary hover:underline shrink-0"
+          >
+            <Info className="w-3 h-3" />
+            {showSizingGuide ? "Hide" : "How quantity works"}
+          </button>
+        </div>
         {qtyError && <p className="text-[11px] text-destructive mt-1">{qtyError}</p>}
         {qtySaved && <p className="text-[11px] text-green-400 mt-1">Quantity updated</p>}
+        {showSizingGuide && (
+          <div className="mt-2.5">
+            <SizingGuide exchange={apiKey.exchange as "delta_exchange" | "binance_futures"} />
+          </div>
+        )}
       </div>
 
       {verifyResult && (
@@ -459,6 +579,11 @@ export default function ApiKeysPage() {
                     : "Delta Exchange — quantity is the number of contracts."}
                 </p>
               </div>
+
+              {/* Show the per-exchange contract-size cheat sheet up front so users
+                  pick a sensible quantity before they save. */}
+              <SizingGuide exchange={exchange} />
+
               <div>
                 <label className="block text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1.5">
                   Account Nickname (optional)
