@@ -235,13 +235,18 @@ function StrategyModal({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-muted-foreground mb-1">Timeframe</label>
+              <label className="block text-xs font-medium text-muted-foreground mb-1">
+                Chart Timeframe <span className="text-muted-foreground/60 font-normal">(label only)</span>
+              </label>
               <input
                 value={form.timeframe}
                 onChange={e => setForm(f => ({ ...f, timeframe: e.target.value }))}
                 className="w-full px-3 py-1.5 text-sm bg-background border border-input rounded focus:outline-none focus:ring-1 focus:ring-primary"
                 placeholder="15m"
               />
+              <p className="mt-1 text-[10px] text-muted-foreground/80 leading-snug">
+                Just a label shown to subscribers (e.g. "ETHUSD · 15m"). The real timing comes from your TradingView alert — this field never affects trade execution.
+              </p>
             </div>
             <div>
               <label className="block text-xs font-medium text-muted-foreground mb-1">Default Qty</label>
