@@ -26,6 +26,7 @@ import AdminStrategyPage from "@/pages/admin/strategy";
 import AdminPaymentsPage from "@/pages/admin/payments";
 import AdminEmailPage from "@/pages/admin/email";
 import AdminBillingPage from "@/pages/admin/billing";
+import AdminBusinessSettingsPage from "@/pages/admin/business-settings";
 import AdminCouponsPage from "@/pages/admin/coupons";
 import AdminBlogPage from "@/pages/admin/blog";
 import AdminTestimonialsPage from "@/pages/admin/testimonials";
@@ -103,6 +104,7 @@ function Router() {
       <Route path="/admin/payments" component={AdminPaymentsPage} />
       <Route path="/admin/email" component={AdminEmailPage} />
       <Route path="/admin/billing" component={AdminBillingPage} />
+      <Route path="/admin/business-settings" component={AdminBusinessSettingsPage} />
       <Route path="/admin/coupons" component={AdminCouponsPage} />
       <Route path="/admin/blog" component={AdminBlogPage} />
       <Route path="/admin/testimonials" component={AdminTestimonialsPage} />

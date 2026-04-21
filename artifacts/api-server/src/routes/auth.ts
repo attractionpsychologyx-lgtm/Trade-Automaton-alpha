@@ -4,7 +4,7 @@ import { randomBytes } from "crypto";
 import { eq } from "drizzle-orm";
 import { db, usersTable } from "@workspace/db";
 import { LoginUserBody } from "@workspace/api-zod";
-import { sendVerificationEmail, sendPasswordResetEmail } from "../lib/emailService";
+import { sendVerificationEmail, sendPasswordResetEmail, sendWelcomeEmail, sendPasswordChangedEmail } from "../lib/emailService";
 import { requireAuth } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -115,6 +115,10 @@ router.get("/auth/verify-email", async (req, res): Promise<void> => {
       emailVerificationExpiry: null,
     })
     .where(eq(usersTable.id, user.id));
+
+  // Fire-and-forget welcome email — never block the verify response on
+  // SMTP, and never fail verification if the email send errors.
+  void sendWelcomeEmail(user.email, user.name).catch(() => {});
 
   res.json({ message: "Email verified successfully! You can now use all features.", success: true });
 });
@@ -288,6 +292,10 @@ router.post("/auth/change-password", requireAuth, async (req, res): Promise<void
     .set({ passwordHash, passwordResetToken: null, passwordResetExpiry: null })
     .where(eq(usersTable.id, userId));
 
+  // Security alert (fire-and-forget) — tells the user their password just
+  // changed so they notice unauthorized changes.
+  void sendPasswordChangedEmail(user.email, user.name).catch(() => {});
+
   res.json({ message: "Password changed successfully" });
 });
 
@@ -335,7 +343,12 @@ router.post("/auth/reset-password", async (req, res): Promise<void> => {
   }
 
   const [user] = await db
-    .select({ id: usersTable.id, passwordResetExpiry: usersTable.passwordResetExpiry })
+    .select({
+      id: usersTable.id,
+      name: usersTable.name,
+      email: usersTable.email,
+      passwordResetExpiry: usersTable.passwordResetExpiry,
+    })
     .from(usersTable)
     .where(eq(usersTable.passwordResetToken, token))
     .limit(1);
@@ -351,6 +364,8 @@ router.post("/auth/reset-password", async (req, res): Promise<void> => {
     .update(usersTable)
     .set({ passwordHash, passwordResetToken: null, passwordResetExpiry: null })
     .where(eq(usersTable.id, user.id));
+
+  void sendPasswordChangedEmail(user.email, user.name).catch(() => {});
 
   res.json({ message: "Password updated successfully" });
 });

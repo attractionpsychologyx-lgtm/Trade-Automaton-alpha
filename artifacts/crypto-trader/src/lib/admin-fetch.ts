@@ -55,6 +55,9 @@ export const adminApi = {
     adminFetch<EmailSettings>("/admin/email-settings", { method: "PATCH", body: JSON.stringify(data) }),
   testEmailSettings: (to: string) =>
     adminFetch<{ success: boolean; message: string }>("/admin/email-settings/test", { method: "POST", body: JSON.stringify({ to }) }),
+  getBusinessSettings: () => adminFetch<BusinessSettings>("/admin/business-settings"),
+  updateBusinessSettings: (data: Partial<BusinessSettings>) =>
+    adminFetch<BusinessSettings>("/admin/business-settings", { method: "PATCH", body: JSON.stringify(data) }),
   getUserAccounts: (userId: number) =>
     adminFetch<UserAccountsResponse>(`/admin/users/${userId}/accounts`),
 
@@ -347,4 +350,22 @@ export interface StrategyInput {
   overrideWorstTradePnl?: string | number | null;
   overrideMaxDrawdown?: string | number | null;
   overrideMaxDrawdownPercent?: string | number | null;
+}
+
+export interface BusinessSettings {
+  id: number;
+  businessName: string;
+  businessAddress: string | null;
+  businessEmail: string | null;
+  businessPhone: string | null;
+  gstin: string | null;
+  panNumber: string | null;
+  hsnCode: string | null;
+  placeOfSupply: string | null;
+  gstEnabled: boolean;
+  gstRate: string;
+  pricesIncludeTax: boolean;
+  invoicePrefix: string;
+  invoiceFooter: string | null;
+  updatedAt: string;
 }

@@ -1,6 +1,6 @@
 import nodemailer from "nodemailer";
 import { logger } from "./logger";
-import { db, emailSettingsTable } from "@workspace/db";
+import { db, emailSettingsTable, businessSettingsTable } from "@workspace/db";
 
 const APP_URL = process.env.NODE_ENV === "production"
   ? "https://alpharapid.com"
@@ -10,6 +10,7 @@ export type EmailResult = { sent: boolean; configError?: boolean; message?: stri
 
 // Cache SMTP settings for 60s to avoid DB hit on every email
 let cachedSettings: { data: typeof emailSettingsTable.$inferSelect | null; at: number } | null = null;
+let cachedBusiness: { data: typeof businessSettingsTable.$inferSelect | null; at: number } | null = null;
 
 async function getSmtpSettings() {
   const now = Date.now();
@@ -19,8 +20,20 @@ async function getSmtpSettings() {
   return cachedSettings.data;
 }
 
+export async function getBusinessSettings() {
+  const now = Date.now();
+  if (cachedBusiness && now - cachedBusiness.at < 60_000) return cachedBusiness.data;
+  const [row] = await db.select().from(businessSettingsTable).limit(1);
+  cachedBusiness = { data: row ?? null, at: now };
+  return cachedBusiness.data;
+}
+
 export function invalidateEmailSettingsCache() {
   cachedSettings = null;
+}
+
+export function invalidateBusinessSettingsCache() {
+  cachedBusiness = null;
 }
 
 async function createTransporter() {
@@ -62,7 +75,7 @@ const BASE_HTML = (body: string) => `
 <body style="margin:0;padding:0;background:#0a0a0a;font-family:system-ui,sans-serif;">
   <table width="100%" cellpadding="0" cellspacing="0" style="background:#0a0a0a;padding:40px 20px;">
     <tr><td align="center">
-      <table width="480" cellpadding="0" cellspacing="0" style="background:#111;border:1px solid #222;border-radius:12px;overflow:hidden;">
+      <table width="560" cellpadding="0" cellspacing="0" style="background:#111;border:1px solid #222;border-radius:12px;overflow:hidden;">
         <tr>
           <td style="background:#0ea5e9;padding:24px 32px;">
             <span style="font-size:18px;font-weight:700;color:#fff;font-family:monospace;letter-spacing:1px;">⚡ ALPHARAPID</span>
@@ -77,74 +90,190 @@ const BASE_HTML = (body: string) => `
 </body>
 </html>`;
 
-export async function sendVerificationEmail(
-  toEmail: string,
-  toName: string,
-  token: string
-): Promise<EmailResult> {
-  const verifyUrl = `${APP_URL}/verify-email?token=${token}`;
+async function safeSend(args: {
+  to: string;
+  subject: string;
+  html: string;
+  context?: Record<string, unknown>;
+}): Promise<EmailResult> {
   const transporter = await createTransporter();
-
   if (!transporter) {
-    logger.warn({ toEmail, verifyUrl }, "SMTP not configured — skipping verification email");
-    return { sent: false, configError: true, message: "Email service is not configured yet. Ask the admin to set up SMTP in the admin panel." };
+    logger.warn({ to: args.to, subject: args.subject, ...args.context }, "SMTP not configured — skipping email");
+    return { sent: false, configError: true, message: "Email service not configured" };
   }
-
   try {
     await transporter.sendMail({
       from: await getFromAddress(),
-      to: toEmail,
-      subject: "Verify your ALPHARAPID account",
-      html: BASE_HTML(`
-        <h2 style="margin:0 0 8px;color:#fff;font-size:20px;">Verify your email address</h2>
-        <p style="margin:0 0 24px;color:#888;font-size:14px;">Hi ${toName}, click the button below to verify your email and activate your account.</p>
-        <a href="${verifyUrl}" style="display:inline-block;background:#0ea5e9;color:#fff;text-decoration:none;padding:12px 28px;border-radius:8px;font-size:14px;font-weight:600;">Verify Email Address</a>
-        <p style="margin:24px 0 0;color:#555;font-size:12px;">This link expires in 24 hours. If you didn't create an account, ignore this email.</p>
-        <hr style="margin:24px 0;border:none;border-top:1px solid #222;">
-        <p style="margin:0;color:#444;font-size:11px;word-break:break-all;">Or copy: <a href="${verifyUrl}" style="color:#0ea5e9;">${verifyUrl}</a></p>
-      `),
+      to: args.to,
+      subject: args.subject,
+      html: args.html,
     });
-    logger.info({ toEmail }, "Verification email sent via SMTP");
+    logger.info({ to: args.to, subject: args.subject }, "Email sent via SMTP");
     return { sent: true };
   } catch (err) {
-    logger.error({ err, toEmail }, "Verification email SMTP error");
+    logger.error({ err, to: args.to, subject: args.subject }, "Email send failed");
     return classifyError(err);
   }
 }
 
-export async function sendPasswordResetEmail(
+// ──────────────────────────────────────────────────────────────────────────
+// Account & auth emails
+// ──────────────────────────────────────────────────────────────────────────
+
+export async function sendVerificationEmail(toEmail: string, toName: string, token: string): Promise<EmailResult> {
+  const verifyUrl = `${APP_URL}/verify-email?token=${token}`;
+  return safeSend({
+    to: toEmail,
+    subject: "Verify your ALPHARAPID account",
+    html: BASE_HTML(`
+      <h2 style="margin:0 0 8px;color:#fff;font-size:20px;">Verify your email address</h2>
+      <p style="margin:0 0 24px;color:#888;font-size:14px;">Hi ${toName}, click the button below to verify your email and activate your account.</p>
+      <a href="${verifyUrl}" style="display:inline-block;background:#0ea5e9;color:#fff;text-decoration:none;padding:12px 28px;border-radius:8px;font-size:14px;font-weight:600;">Verify Email Address</a>
+      <p style="margin:24px 0 0;color:#555;font-size:12px;">This link expires in 24 hours. If you didn't create an account, ignore this email.</p>
+      <hr style="margin:24px 0;border:none;border-top:1px solid #222;">
+      <p style="margin:0;color:#444;font-size:11px;word-break:break-all;">Or copy: <a href="${verifyUrl}" style="color:#0ea5e9;">${verifyUrl}</a></p>
+    `),
+  });
+}
+
+export async function sendPasswordResetEmail(toEmail: string, toName: string, token: string): Promise<EmailResult> {
+  const resetUrl = `${APP_URL}/reset-password?token=${token}`;
+  return safeSend({
+    to: toEmail,
+    subject: "Reset your ALPHARAPID password",
+    html: BASE_HTML(`
+      <h2 style="margin:0 0 8px;color:#fff;font-size:20px;">Reset your password</h2>
+      <p style="margin:0 0 24px;color:#888;font-size:14px;">Hi ${toName}, click the button below to set a new password. This link expires in 1 hour.</p>
+      <a href="${resetUrl}" style="display:inline-block;background:#0ea5e9;color:#fff;text-decoration:none;padding:12px 28px;border-radius:8px;font-size:14px;font-weight:600;">Reset Password</a>
+      <p style="margin:24px 0 0;color:#555;font-size:12px;">If you didn't request this, you can safely ignore this email.</p>
+      <hr style="margin:24px 0;border:none;border-top:1px solid #222;">
+      <p style="margin:0;color:#444;font-size:11px;word-break:break-all;">Or copy: <a href="${resetUrl}" style="color:#0ea5e9;">${resetUrl}</a></p>
+    `),
+  });
+}
+
+export async function sendWelcomeEmail(toEmail: string, toName: string): Promise<EmailResult> {
+  return safeSend({
+    to: toEmail,
+    subject: "Welcome to ALPHARAPID 🚀",
+    html: BASE_HTML(`
+      <h2 style="margin:0 0 8px;color:#fff;font-size:20px;">Welcome aboard, ${toName}!</h2>
+      <p style="margin:0 0 16px;color:#888;font-size:14px;">Your email is verified and your account is ready. Here's how to get your first automated trade firing in under 10 minutes:</p>
+      <ol style="margin:0 0 24px 18px;padding:0;color:#bbb;font-size:14px;line-height:1.7;">
+        <li>Pick a subscription plan that fits your trade size.</li>
+        <li>Connect your Delta or Binance USD-M API key from <strong>API Keys</strong>.</li>
+        <li>Subscribe to a strategy and flip <strong>Enable Trading</strong> ON.</li>
+      </ol>
+      <a href="${APP_URL}/dashboard" style="display:inline-block;background:#0ea5e9;color:#fff;text-decoration:none;padding:12px 28px;border-radius:8px;font-size:14px;font-weight:600;">Open Dashboard</a>
+      <hr style="margin:28px 0 16px;border:none;border-top:1px solid #222;">
+      <p style="margin:0;color:#555;font-size:11px;line-height:1.6;">Need help? Reply to this email or message us on WhatsApp from any page on the site.</p>
+    `),
+  });
+}
+
+export async function sendPasswordChangedEmail(toEmail: string, toName: string): Promise<EmailResult> {
+  return safeSend({
+    to: toEmail,
+    subject: "Your ALPHARAPID password was changed",
+    html: BASE_HTML(`
+      <h2 style="margin:0 0 8px;color:#fff;font-size:20px;">Password changed</h2>
+      <p style="margin:0 0 16px;color:#888;font-size:14px;">Hi ${toName}, your account password was just updated.</p>
+      <p style="margin:0 0 16px;color:#bbb;font-size:14px;">If this wasn't you, reset your password right now and contact support.</p>
+      <a href="${APP_URL}/forgot-password" style="display:inline-block;background:#dc2626;color:#fff;text-decoration:none;padding:12px 28px;border-radius:8px;font-size:14px;font-weight:600;">This wasn't me — Reset Password</a>
+      <hr style="margin:28px 0 16px;border:none;border-top:1px solid #222;">
+      <p style="margin:0;color:#555;font-size:11px;">Time: ${new Date().toUTCString()}</p>
+    `),
+  });
+}
+
+export async function sendApiKeyAddedEmail(
   toEmail: string,
   toName: string,
-  token: string
+  exchange: string,
+  maskedKey: string,
 ): Promise<EmailResult> {
-  const resetUrl = `${APP_URL}/reset-password?token=${token}`;
-  const transporter = await createTransporter();
+  return safeSend({
+    to: toEmail,
+    subject: `New ${exchange} API key connected to your account`,
+    html: BASE_HTML(`
+      <h2 style="margin:0 0 8px;color:#fff;font-size:20px;">API key connected</h2>
+      <p style="margin:0 0 16px;color:#888;font-size:14px;">Hi ${toName}, a new exchange API key was just added to your ALPHARAPID account.</p>
+      <div style="background:#0a0a0a;border:1px solid #222;border-radius:8px;padding:14px 18px;margin:0 0 20px;font-family:monospace;font-size:13px;color:#fff;">
+        ${exchange} · ${maskedKey}
+      </div>
+      <p style="margin:0 0 16px;color:#bbb;font-size:14px;">If you didn't do this, remove the key immediately and change your password.</p>
+      <a href="${APP_URL}/api-keys" style="display:inline-block;background:#0ea5e9;color:#fff;text-decoration:none;padding:12px 28px;border-radius:8px;font-size:14px;font-weight:600;">Manage API Keys</a>
+    `),
+  });
+}
 
-  if (!transporter) {
-    logger.warn({ toEmail, resetUrl }, "SMTP not configured — skipping password reset email");
-    return { sent: false, configError: true, message: "Email service is not configured. Contact admin." };
-  }
+// ──────────────────────────────────────────────────────────────────────────
+// Subscription lifecycle emails
+// ──────────────────────────────────────────────────────────────────────────
 
-  try {
-    await transporter.sendMail({
-      from: await getFromAddress(),
-      to: toEmail,
-      subject: "Reset your ALPHARAPID password",
-      html: BASE_HTML(`
-        <h2 style="margin:0 0 8px;color:#fff;font-size:20px;">Reset your password</h2>
-        <p style="margin:0 0 24px;color:#888;font-size:14px;">Hi ${toName}, click the button below to set a new password. This link expires in 1 hour.</p>
-        <a href="${resetUrl}" style="display:inline-block;background:#0ea5e9;color:#fff;text-decoration:none;padding:12px 28px;border-radius:8px;font-size:14px;font-weight:600;">Reset Password</a>
-        <p style="margin:24px 0 0;color:#555;font-size:12px;">If you didn't request this, you can safely ignore this email.</p>
-        <hr style="margin:24px 0;border:none;border-top:1px solid #222;">
-        <p style="margin:0;color:#444;font-size:11px;word-break:break-all;">Or copy: <a href="${resetUrl}" style="color:#0ea5e9;">${resetUrl}</a></p>
-      `),
-    });
-    logger.info({ toEmail }, "Password reset email sent via SMTP");
-    return { sent: true };
-  } catch (err) {
-    logger.error({ err, toEmail }, "Password reset email SMTP error");
-    return classifyError(err);
-  }
+function fmtDateShort(d: Date): string {
+  return d.toLocaleString("en-IN", {
+    day: "2-digit", month: "short", year: "numeric",
+    hour: "2-digit", minute: "2-digit", hour12: true,
+  });
+}
+
+export async function sendSubscriptionExpiringEmail(
+  toEmail: string,
+  toName: string,
+  expiresAt: Date,
+  stage: "T-3" | "T-1" | "T-0",
+): Promise<EmailResult> {
+  const label = stage === "T-3" ? "3 days" : stage === "T-1" ? "1 day" : "today";
+  const urgency = stage === "T-0" ? "expiring today" : `expiring in ${label}`;
+  const color = stage === "T-0" ? "#dc2626" : stage === "T-1" ? "#f59e0b" : "#0ea5e9";
+
+  return safeSend({
+    to: toEmail,
+    subject: `Your ALPHARAPID subscription is ${urgency}`,
+    html: BASE_HTML(`
+      <div style="background:${color};color:#fff;padding:8px 14px;border-radius:6px;display:inline-block;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;margin-bottom:14px;">Renewal needed</div>
+      <h2 style="margin:0 0 8px;color:#fff;font-size:20px;">Your subscription is ${urgency}</h2>
+      <p style="margin:0 0 16px;color:#888;font-size:14px;">Hi ${toName}, your ALPHARAPID subscription expires on <strong style="color:#fff;">${fmtDateShort(expiresAt)}</strong>.</p>
+      <p style="margin:0 0 16px;color:#bbb;font-size:14px;">After expiry, automated trades will <strong>stop firing</strong> on your connected accounts. Any open position you hold won't be auto-closed by the bot — please either renew now or manually flatten before expiry.</p>
+      <a href="${APP_URL}/subscription" style="display:inline-block;background:#0ea5e9;color:#fff;text-decoration:none;padding:12px 28px;border-radius:8px;font-size:14px;font-weight:600;">Renew Subscription</a>
+      <hr style="margin:28px 0 16px;border:none;border-top:1px solid #222;">
+      <p style="margin:0;color:#555;font-size:11px;line-height:1.6;">You'll get one final notification when your subscription expires.</p>
+    `),
+  });
+}
+
+export async function sendSubscriptionExpiredEmail(
+  toEmail: string,
+  toName: string,
+  expiredAt: Date,
+): Promise<EmailResult> {
+  return safeSend({
+    to: toEmail,
+    subject: "Your ALPHARAPID subscription has expired",
+    html: BASE_HTML(`
+      <div style="background:#dc2626;color:#fff;padding:8px 14px;border-radius:6px;display:inline-block;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;margin-bottom:14px;">Trades stopped</div>
+      <h2 style="margin:0 0 8px;color:#fff;font-size:20px;">Subscription expired</h2>
+      <p style="margin:0 0 16px;color:#888;font-size:14px;">Hi ${toName}, your subscription expired on <strong style="color:#fff;">${fmtDateShort(expiredAt)}</strong>. Automated trading on all your connected exchange accounts has been paused.</p>
+      <p style="margin:0 0 16px;color:#bbb;font-size:14px;"><strong style="color:#fff;">Note:</strong> Any open positions you had at expiry are still on the exchange — they were not auto-closed. Either renew below to resume the bot, or manually close them on Delta/Binance.</p>
+      <a href="${APP_URL}/subscription" style="display:inline-block;background:#0ea5e9;color:#fff;text-decoration:none;padding:12px 28px;border-radius:8px;font-size:14px;font-weight:600;">Renew Subscription</a>
+      <hr style="margin:28px 0 16px;border:none;border-top:1px solid #222;">
+      <p style="margin:0;color:#555;font-size:11px;line-height:1.6;">Your account, API keys, settings and history are preserved. Renewing instantly resumes trading.</p>
+    `),
+  });
+}
+
+// ──────────────────────────────────────────────────────────────────────────
+// Tax-aware payment invoice
+// ──────────────────────────────────────────────────────────────────────────
+
+export interface TaxBreakdown {
+  rate: number;            // e.g. 18
+  taxAmount: number;       // total tax in currency
+  baseAmount: number;      // pre-tax
+  totalAmount: number;     // base + tax (= what user paid)
+  components: Array<{ label: string; rate: number; amount: number }>;
+  pricesIncludeTax: boolean;
 }
 
 export interface InvoiceEmailArgs {
@@ -163,6 +292,7 @@ export interface InvoiceEmailArgs {
   discountAmount?: string | number | null;
   originalAmount?: string | number | null;
   paidAt: Date;
+  tax?: TaxBreakdown | null;
 }
 
 function fmtMoney(amount: string | number, currency: string): string {
@@ -179,12 +309,63 @@ function fmtDate(d: Date): string {
   });
 }
 
-export async function sendPaymentInvoiceEmail(args: InvoiceEmailArgs): Promise<EmailResult> {
-  const transporter = await createTransporter();
-  if (!transporter) {
-    logger.warn({ toEmail: args.toEmail, invoice: args.invoiceNumber }, "SMTP not configured — skipping invoice email");
-    return { sent: false, configError: true, message: "SMTP not configured" };
+/**
+ * Compute the GST breakdown for a paid amount given the configured rate
+ * and whether the displayed price is inclusive or exclusive of tax.
+ *
+ *   pricesIncludeTax=true  →  paidAmount already contains the tax;
+ *                              base = paid / (1 + rate/100); tax = paid - base.
+ *   pricesIncludeTax=false →  paidAmount is the base; tax is added on top
+ *                              and the user actually paid base + tax.
+ *
+ * Splits the tax into CGST + SGST (intra-state) when business state ==
+ * user state, otherwise into a single IGST line. Falls back to IGST when
+ * either state is missing.
+ */
+export function computeTaxBreakdown(args: {
+  paidAmount: number;
+  gstRate: number;
+  pricesIncludeTax: boolean;
+  businessState?: string | null;
+  userState?: string | null;
+}): TaxBreakdown {
+  const rate = args.gstRate;
+  const intraState =
+    !!args.businessState && !!args.userState &&
+    args.businessState.trim().toLowerCase() === args.userState.trim().toLowerCase();
+
+  let base: number;
+  let tax: number;
+  let total: number;
+  if (args.pricesIncludeTax) {
+    base = args.paidAmount / (1 + rate / 100);
+    tax = args.paidAmount - base;
+    total = args.paidAmount;
+  } else {
+    base = args.paidAmount;
+    tax = base * (rate / 100);
+    total = base + tax;
   }
+
+  const components = intraState
+    ? [
+        { label: `CGST @ ${(rate / 2).toFixed(2)}%`, rate: rate / 2, amount: tax / 2 },
+        { label: `SGST @ ${(rate / 2).toFixed(2)}%`, rate: rate / 2, amount: tax / 2 },
+      ]
+    : [{ label: `IGST @ ${rate.toFixed(2)}%`, rate, amount: tax }];
+
+  return {
+    rate,
+    taxAmount: Number(tax.toFixed(2)),
+    baseAmount: Number(base.toFixed(2)),
+    totalAmount: Number(total.toFixed(2)),
+    components: components.map(c => ({ ...c, amount: Number(c.amount.toFixed(2)) })),
+    pricesIncludeTax: args.pricesIncludeTax,
+  };
+}
+
+export async function sendPaymentInvoiceEmail(args: InvoiceEmailArgs): Promise<EmailResult> {
+  const business = await getBusinessSettings();
 
   const row = (label: string, value: string) => `
     <tr>
@@ -192,69 +373,88 @@ export async function sendPaymentInvoiceEmail(args: InvoiceEmailArgs): Promise<E
       <td style="padding:8px 0;color:#fff;font-size:13px;text-align:right;font-weight:600;">${value}</td>
     </tr>`;
 
-  const discountRow = args.discountAmount && args.originalAmount
+  const discountRows = args.discountAmount && args.originalAmount
     ? row("Original Amount", fmtMoney(args.originalAmount, args.currency)) +
       row(`Coupon (${args.couponCode ?? ""})`, `− ${fmtMoney(args.discountAmount, args.currency)}`)
     : "";
 
-  const txRow = args.transactionId
-    ? row("Transaction ID", args.transactionId)
-    : "";
-
+  const txRow = args.transactionId ? row("Transaction ID", args.transactionId) : "";
   const gatewayRow = args.gateway
     ? row("Payment Method", `${args.gateway.toUpperCase()} (${args.paymentType})`)
     : row("Payment Method", args.paymentType);
 
-  try {
-    await transporter.sendMail({
-      from: await getFromAddress(),
-      to: args.toEmail,
-      subject: `Payment Receipt — ${args.invoiceNumber} — ALPHARAPID`,
-      html: BASE_HTML(`
-        <h2 style="margin:0 0 8px;color:#fff;font-size:20px;">Payment received</h2>
-        <p style="margin:0 0 24px;color:#888;font-size:14px;">
-          Hi ${args.toName}, thank you for subscribing to <strong style="color:#fff;">${args.planName}</strong>.
-          Your subscription is now active.
-        </p>
+  const taxRows = args.tax
+    ? row("Subtotal (excl. tax)", fmtMoney(args.tax.baseAmount, args.currency)) +
+      args.tax.components.map(c => row(c.label, fmtMoney(c.amount, args.currency))).join("")
+    : "";
 
-        <div style="background:#0a0a0a;border:1px solid #222;border-radius:8px;padding:16px 20px;margin-bottom:20px;">
-          <p style="margin:0 0 12px;color:#0ea5e9;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;">Invoice</p>
-          <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-            ${row("Invoice Number", args.invoiceNumber)}
-            ${row("Date", fmtDate(args.paidAt))}
-            ${row("Plan", args.planName)}
-            ${row("Duration", `${args.subscriptionDays} days`)}
-            ${gatewayRow}
-            ${txRow}
-            ${discountRow}
-            <tr><td colspan="2" style="border-top:1px solid #222;padding:0;"></td></tr>
-            <tr>
-              <td style="padding:12px 0 0;color:#fff;font-size:15px;font-weight:700;">Total Paid</td>
-              <td style="padding:12px 0 0;color:#22d3ee;font-size:16px;text-align:right;font-weight:700;">${fmtMoney(args.amount, args.currency)}</td>
-            </tr>
-          </table>
-        </div>
+  const gstinRow = business?.gstin ? row("Our GSTIN", business.gstin) : "";
+  const hsnRow = business?.hsnCode ? row("HSN/SAC", business.hsnCode) : "";
 
-        <div style="background:#0a0a0a;border:1px solid #222;border-radius:8px;padding:16px 20px;margin-bottom:20px;">
-          <p style="margin:0 0 6px;color:#0ea5e9;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;">Subscription</p>
-          <p style="margin:0;color:#fff;font-size:14px;">Active until <strong>${fmtDate(args.subscriptionExpiresAt)}</strong></p>
-        </div>
+  const fromBlock = business
+    ? `
+      <div style="background:#0a0a0a;border:1px solid #222;border-radius:8px;padding:12px 16px;margin-bottom:16px;">
+        <p style="margin:0 0 4px;color:#0ea5e9;font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;">From</p>
+        <p style="margin:0;color:#fff;font-size:13px;font-weight:600;">${business.businessName}</p>
+        ${business.businessAddress ? `<p style="margin:4px 0 0;color:#888;font-size:12px;line-height:1.5;white-space:pre-line;">${business.businessAddress}</p>` : ""}
+        ${business.gstin ? `<p style="margin:4px 0 0;color:#888;font-size:12px;">GSTIN: <span style="color:#fff;font-family:monospace;">${business.gstin}</span></p>` : ""}
+        ${business.businessEmail ? `<p style="margin:4px 0 0;color:#888;font-size:12px;">${business.businessEmail}</p>` : ""}
+      </div>`
+    : "";
 
-        <p style="margin:0 0 8px;color:#888;font-size:13px;">You can now connect your Delta Exchange API keys and subscribe to strategies from your dashboard.</p>
-        <a href="${APP_URL}/dashboard" style="display:inline-block;background:#0ea5e9;color:#fff;text-decoration:none;padding:12px 28px;border-radius:8px;font-size:14px;font-weight:600;margin-top:8px;">Open Dashboard</a>
+  const footerLine = business?.invoiceFooter
+    ? `<p style="margin:12px 0 0;color:#666;font-size:11px;line-height:1.6;">${business.invoiceFooter}</p>`
+    : "";
 
-        <hr style="margin:28px 0 16px;border:none;border-top:1px solid #222;">
-        <p style="margin:0;color:#555;font-size:11px;line-height:1.6;">
-          Keep this email as your receipt. For support or billing questions, reply to this email or contact us through the dashboard.
-        </p>
-      `),
-    });
-    logger.info({ toEmail: args.toEmail, invoice: args.invoiceNumber }, "Invoice email sent via SMTP");
-    return { sent: true };
-  } catch (err) {
-    logger.error({ err, toEmail: args.toEmail, invoice: args.invoiceNumber }, "Invoice email SMTP error");
-    return classifyError(err);
-  }
+  return safeSend({
+    to: args.toEmail,
+    subject: `Tax Invoice ${args.invoiceNumber} — ALPHARAPID`,
+    context: { invoice: args.invoiceNumber },
+    html: BASE_HTML(`
+      <h2 style="margin:0 0 8px;color:#fff;font-size:20px;">Payment received</h2>
+      <p style="margin:0 0 24px;color:#888;font-size:14px;">
+        Hi ${args.toName}, thank you for subscribing to <strong style="color:#fff;">${args.planName}</strong>.
+        Your subscription is now active. ${args.tax ? "This is your tax invoice." : "This is your receipt."}
+      </p>
+
+      ${fromBlock}
+
+      <div style="background:#0a0a0a;border:1px solid #222;border-radius:8px;padding:16px 20px;margin-bottom:20px;">
+        <p style="margin:0 0 12px;color:#0ea5e9;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;">${args.tax ? "Tax Invoice" : "Invoice"}</p>
+        <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+          ${row("Invoice Number", args.invoiceNumber)}
+          ${row("Date", fmtDate(args.paidAt))}
+          ${row("Plan", args.planName)}
+          ${row("Duration", `${args.subscriptionDays} days`)}
+          ${gatewayRow}
+          ${txRow}
+          ${discountRows}
+          ${gstinRow}
+          ${hsnRow}
+          ${taxRows ? `<tr><td colspan="2" style="border-top:1px solid #222;padding:0;"></td></tr>${taxRows}` : ""}
+          <tr><td colspan="2" style="border-top:1px solid #222;padding:0;"></td></tr>
+          <tr>
+            <td style="padding:12px 0 0;color:#fff;font-size:15px;font-weight:700;">Total Paid</td>
+            <td style="padding:12px 0 0;color:#22d3ee;font-size:16px;text-align:right;font-weight:700;">${fmtMoney(args.amount, args.currency)}</td>
+          </tr>
+        </table>
+        ${footerLine}
+      </div>
+
+      <div style="background:#0a0a0a;border:1px solid #222;border-radius:8px;padding:16px 20px;margin-bottom:20px;">
+        <p style="margin:0 0 6px;color:#0ea5e9;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;">Subscription</p>
+        <p style="margin:0;color:#fff;font-size:14px;">Active until <strong>${fmtDate(args.subscriptionExpiresAt)}</strong></p>
+      </div>
+
+      <p style="margin:0 0 8px;color:#888;font-size:13px;">You can now connect your Delta/Binance API keys and subscribe to strategies from your dashboard.</p>
+      <a href="${APP_URL}/dashboard" style="display:inline-block;background:#0ea5e9;color:#fff;text-decoration:none;padding:12px 28px;border-radius:8px;font-size:14px;font-weight:600;margin-top:8px;">Open Dashboard</a>
+
+      <hr style="margin:28px 0 16px;border:none;border-top:1px solid #222;">
+      <p style="margin:0;color:#555;font-size:11px;line-height:1.6;">
+        Keep this email as your tax-compliant receipt. For billing or support, reply to this email or contact us through the dashboard.
+      </p>
+    `),
+  });
 }
 
 export async function testSmtpConnection(to: string): Promise<EmailResult> {

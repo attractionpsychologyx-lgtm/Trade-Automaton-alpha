@@ -798,21 +798,32 @@ router.post("/webhook/tradingview/:strategySlug", async (req, res): Promise<void
       // Per-account fan-out: each (user, apiKey) pair explicitly subscribed
       // to this strategy gets one order. Pending subs are filtered out
       // here — see the subscribe endpoint for how `pendingEntry` is set.
+      //
+      // Final-exit exemption: when the incoming signal is an explicit EXIT,
+      // we deliberately drop the active-subscription gate. The reason: if a
+      // user's plan lapsed while they were mid-trade, the bot still opened
+      // a real leveraged position on their exchange. Skipping the close
+      // would strand them with that position. Their entry signals are
+      // already gated by isSubscribed (so no NEW positions get opened
+      // post-expiry), but we must always honour the close.
+      const conditions = [
+        eq(userStrategiesTable.strategyId, strategy.id),
+        eq(userStrategiesTable.pendingEntry, false),
+        eq(usersTable.tradingEnabled, true),
+        eq(usersTable.isBanned, false),
+      ];
+      if (signalIntent !== "exit") {
+        conditions.push(eq(usersTable.isSubscribed, true));
+        conditions.push(
+          or(isNull(usersTable.subscriptionExpiresAt), gt(usersTable.subscriptionExpiresAt, sql`NOW()`))!,
+        );
+      }
       return tx
         .select({ user: usersTable, apiKey: apiKeysTable })
         .from(userStrategiesTable)
         .innerJoin(apiKeysTable, eq(apiKeysTable.id, userStrategiesTable.apiKeyId))
         .innerJoin(usersTable, eq(usersTable.id, userStrategiesTable.userId))
-        .where(
-          and(
-            eq(userStrategiesTable.strategyId, strategy.id),
-            eq(userStrategiesTable.pendingEntry, false),
-            eq(usersTable.tradingEnabled, true),
-            eq(usersTable.isSubscribed, true),
-            eq(usersTable.isBanned, false),
-            or(isNull(usersTable.subscriptionExpiresAt), gt(usersTable.subscriptionExpiresAt, sql`NOW()`)),
-          ),
-        );
+        .where(and(...conditions));
     });
 
     // For explicit exit signals we send reduce_only so the order can only

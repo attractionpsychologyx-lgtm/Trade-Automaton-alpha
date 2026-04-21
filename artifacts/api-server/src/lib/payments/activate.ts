@@ -1,14 +1,53 @@
 import { eq, and, sql } from "drizzle-orm";
 import { db, paymentsTable, usersTable, couponsTable } from "@workspace/db";
-import { sendPaymentInvoiceEmail } from "../emailService";
+import {
+  sendPaymentInvoiceEmail,
+  computeTaxBreakdown,
+  getBusinessSettings,
+  type TaxBreakdown,
+} from "../emailService";
 import { logger } from "../logger";
 
 export async function activatePayment(invoiceNumber: string, providerRef?: string): Promise<{ activated: boolean; reason?: string }> {
-  // Atomic claim: only the first caller that flips pending → approved gets to apply side effects.
+  // Pre-compute tax BEFORE the atomic claim so the breakdown is written in
+  // the same UPDATE that flips status to approved. If we wrote it in a
+  // second statement, a crash between the two would leave an approved
+  // invoice without its tax breakdown — un-recoverable for compliance.
+  //
+  // Reading the pending row first is safe: the worst case is two webhooks
+  // race here, both compute the same tax, and only one wins the atomic
+  // claim below; the loser's tax computation is discarded.
+  const [pending] = await db.select().from(paymentsTable).where(eq(paymentsTable.invoiceNumber, invoiceNumber));
+  if (!pending) return { activated: false, reason: "payment_not_found" };
+  if (pending.status !== "pending") return { activated: false, reason: `already_${pending.status}` };
+
+  let tax: TaxBreakdown | null = null;
+  try {
+    const business = await getBusinessSettings();
+    const [user] = await db.select().from(usersTable).where(eq(usersTable.id, pending.userId));
+    if (business?.gstEnabled) {
+      const paid = Number(pending.amount);
+      if (Number.isFinite(paid) && paid > 0) {
+        tax = computeTaxBreakdown({
+          paidAmount: paid,
+          gstRate: Number(business.gstRate ?? 18),
+          pricesIncludeTax: business.pricesIncludeTax,
+          businessState: business.placeOfSupply,
+          userState: user?.userState ?? null,
+        });
+      }
+    }
+  } catch (err) {
+    logger.warn({ err, invoice: invoiceNumber }, "Failed to compute tax breakdown — invoice will render without tax");
+  }
+
+  // Atomic claim: only the first caller that flips pending → approved gets
+  // to apply side effects. Tax breakdown is included so it lands atomically.
   const claimed = await db.update(paymentsTable).set({
     status: "approved",
     transactionId: providerRef ?? sql`${paymentsTable.transactionId}`,
     adminNote: "Auto-approved via gateway webhook",
+    ...(tax ? { taxAmount: String(tax.taxAmount), taxBreakdown: tax } : {}),
   }).where(and(
     eq(paymentsTable.invoiceNumber, invoiceNumber),
     eq(paymentsTable.status, "pending"),
@@ -29,6 +68,10 @@ export async function activatePayment(invoiceNumber: string, providerRef?: strin
     subscriptionPlan: payment.planName.toLowerCase(),
     subscriptionActivatedAt: new Date(),
     subscriptionExpiresAt: expiresAt,
+    // Reset the expiry-warning state machine so the user can be re-notified
+    // next cycle without being silently skipped by the watchdog.
+    lastExpiryNoticeStage: null,
+    lastExpiryNoticeAt: null,
   }).where(eq(usersTable.id, payment.userId));
 
   if (payment.couponCode) {
@@ -49,7 +92,7 @@ export async function activatePayment(invoiceNumber: string, providerRef?: strin
       }
       const result = await sendPaymentInvoiceEmail({
         toEmail: user.email,
-        toName: user.fullName || user.email,
+        toName: user.name || user.email,
         invoiceNumber: payment.invoiceNumber,
         planName: payment.planName,
         amount: payment.amount,
@@ -63,6 +106,7 @@ export async function activatePayment(invoiceNumber: string, providerRef?: strin
         discountAmount: payment.discountAmount,
         originalAmount: payment.originalAmount,
         paidAt: new Date(),
+        tax,
       });
       if (!result.sent) {
         logger.warn({ invoice: invoiceNumber, reason: result.message }, "Invoice email not sent");

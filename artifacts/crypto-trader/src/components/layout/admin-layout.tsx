@@ -28,6 +28,7 @@ const navItems = [
   { href: "/admin/payments", label: "Payments", icon: Wallet },
   { href: "/admin/email", label: "Email", icon: Mail },
   { href: "/admin/billing", label: "Billing", icon: Receipt },
+  { href: "/admin/business-settings", label: "Business / Tax", icon: Receipt },
   { href: "/admin/coupons", label: "Coupons", icon: Tag },
   { href: "/admin/blog", label: "Blog", icon: FileText },
   { href: "/admin/testimonials", label: "Testimonials", icon: MessageSquareQuote },

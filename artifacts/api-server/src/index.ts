@@ -5,6 +5,7 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { bootstrapDefaultStrategy } from "./routes/strategies";
 import { startMaxTradeDurationWatchdog } from "./lib/maxTradeDurationWatchdog";
+import { startSubscriptionExpiryWatchdog } from "./lib/subscriptionExpiryWatchdog";
 
 const rawPort = process.env["PORT"];
 
@@ -41,4 +42,9 @@ app.listen(port, async (err) => {
   // against missed exit webhooks (TradingView outage, server downtime,
   // misconfigured alerts, etc.).
   startMaxTradeDurationWatchdog();
+
+  // Hourly cron: sends T-3, T-1, T-0 expiry warnings, then on expiry flips
+  // is_subscribed → false and emails the user. Idempotent — tracks last
+  // sent stage in users.lastExpiryNoticeStage so it never spams.
+  startSubscriptionExpiryWatchdog();
 });

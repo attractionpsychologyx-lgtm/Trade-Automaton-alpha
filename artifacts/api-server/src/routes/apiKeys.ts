@@ -245,6 +245,22 @@ router.post("/api-keys/add", requireAuth, async (req, res): Promise<void> => {
       return { row, used: existing.length + 1 };
     });
 
+    // Security-alert email (fire-and-forget): notify the account owner
+    // every time a new exchange API key is connected. If their account
+    // was compromised, this is the first signal they'll see.
+    void (async () => {
+      try {
+        const [u] = await db.select({ email: usersTable.email, name: usersTable.name })
+          .from(usersTable).where(eq(usersTable.id, userId)).limit(1);
+        if (u?.email) {
+          const { sendApiKeyAddedEmail } = await import("../lib/emailService");
+          await sendApiKeyAddedEmail(u.email, u.name, exchange, maskedNew);
+        }
+      } catch (err) {
+        // Never fail the request on a security-alert email failure.
+      }
+    })();
+
     res.status(201).json({ key: toDto(saved.row), used: saved.used, limit: MAX_API_KEYS_PER_USER });
   } catch (err) {
     const e = err as { __status?: number; __limit?: boolean; __duplicate?: boolean };

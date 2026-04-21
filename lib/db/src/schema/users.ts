@@ -22,6 +22,13 @@ export const usersTable = pgTable("users", {
   emailVerificationExpiry: timestamp("email_verification_expiry", { withTimezone: true }),
   passwordResetToken: text("password_reset_token"),
   passwordResetExpiry: timestamp("password_reset_expiry", { withTimezone: true }),
+  // Indian state for GST place-of-supply (e.g. "Maharashtra", "Karnataka").
+  // Used by the invoice generator to decide CGST+SGST vs IGST.
+  userState: text("user_state"),
+  // Tracks which expiry warning we last sent ("T-3", "T-1", "T-0", or null).
+  // Lets the expiry watchdog avoid spamming the same user every hour.
+  lastExpiryNoticeStage: text("last_expiry_notice_stage"),
+  lastExpiryNoticeAt: timestamp("last_expiry_notice_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
@@ -75,12 +82,40 @@ export const paymentsTable = pgTable("payments", {
   discountAmount: numeric("discount_amount", { precision: 12, scale: 2 }),
   originalAmount: numeric("original_amount", { precision: 12, scale: 2 }),
   meta: jsonb("meta"),
+  // Tax breakdown captured at payment-approval time. `taxAmount` is the total
+  // tax in INR (or whatever currency); `taxBreakdown` is a JSON snapshot of
+  // the rate + components (CGST/SGST or IGST) so the invoice can be
+  // re-rendered later without recomputing from current settings.
+  taxAmount: numeric("tax_amount", { precision: 12, scale: 2 }),
+  taxBreakdown: jsonb("tax_breakdown"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 
 export type Payment = typeof paymentsTable.$inferSelect;
 export type InsertPayment = typeof paymentsTable.$inferInsert;
+
+// Singleton row holding the business / tax configuration shown on every
+// invoice. We always read row id=1; the admin business-settings UI
+// upserts into that row.
+export const businessSettingsTable = pgTable("business_settings", {
+  id: serial("id").primaryKey(),
+  businessName: text("business_name").notNull().default("ALPHARAPID"),
+  businessAddress: text("business_address"),
+  businessEmail: text("business_email"),
+  businessPhone: text("business_phone"),
+  gstin: text("gstin"),
+  panNumber: text("pan_number"),
+  hsnCode: text("hsn_code").default("997331"),
+  placeOfSupply: text("place_of_supply"),
+  gstEnabled: boolean("gst_enabled").notNull().default(false),
+  gstRate: numeric("gst_rate", { precision: 5, scale: 2 }).notNull().default("18"),
+  pricesIncludeTax: boolean("prices_include_tax").notNull().default(true),
+  invoicePrefix: text("invoice_prefix").notNull().default("INV"),
+  invoiceFooter: text("invoice_footer"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+});
+export type BusinessSettings = typeof businessSettingsTable.$inferSelect;
 
 export const couponsTable = pgTable("coupons", {
   id: serial("id").primaryKey(),

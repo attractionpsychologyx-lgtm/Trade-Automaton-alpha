@@ -1,8 +1,8 @@
 import { Router, type IRouter } from "express";
 import bcrypt from "bcrypt";
 import { eq, desc, count, and } from "drizzle-orm";
-import { db, usersTable, apiKeysTable, tradeLogsTable, webhookLogsTable, plansTable, strategySettingsTable, paymentGatewaysTable, emailSettingsTable } from "@workspace/db";
-import { testSmtpConnection, invalidateEmailSettingsCache, sendVerificationEmail } from "../lib/emailService";
+import { db, usersTable, apiKeysTable, tradeLogsTable, webhookLogsTable, plansTable, strategySettingsTable, paymentGatewaysTable, emailSettingsTable, businessSettingsTable } from "@workspace/db";
+import { testSmtpConnection, invalidateEmailSettingsCache, invalidateBusinessSettingsCache, sendVerificationEmail } from "../lib/emailService";
 import { requireAdmin } from "../middlewares/auth";
 import { randomBytes } from "crypto";
 
@@ -492,6 +492,47 @@ router.patch("/admin/payment-gateways/:name", requireAdmin, async (req, res): Pr
   }
 
   res.json(updated);
+});
+
+// ── Admin: business / tax (GST) settings ─────────────────────────────────────
+//
+// Singleton config row read by the invoice generator. The first GET ensures
+// a default row exists so the UI never has to handle "not yet created".
+
+router.get("/admin/business-settings", requireAdmin, async (_req, res): Promise<void> => {
+  let [row] = await db.select().from(businessSettingsTable).limit(1);
+  if (!row) {
+    [row] = await db.insert(businessSettingsTable).values({}).returning();
+  }
+  res.json(row);
+});
+
+router.patch("/admin/business-settings", requireAdmin, async (req, res): Promise<void> => {
+  const allowedKeys = [
+    "businessName", "businessAddress", "businessEmail", "businessPhone",
+    "gstin", "panNumber", "hsnCode", "placeOfSupply",
+    "gstEnabled", "gstRate", "pricesIncludeTax",
+    "invoicePrefix", "invoiceFooter",
+  ] as const;
+
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const patch: Record<string, unknown> = {};
+  for (const k of allowedKeys) {
+    if (k in body) patch[k] = body[k];
+  }
+  // Coerce numeric / boolean shapes that arrive as strings from forms.
+  if ("gstRate" in patch) patch.gstRate = String(patch.gstRate ?? "0");
+  if ("gstEnabled" in patch) patch.gstEnabled = !!patch.gstEnabled;
+  if ("pricesIncludeTax" in patch) patch.pricesIncludeTax = !!patch.pricesIncludeTax;
+
+  let [row] = await db.select().from(businessSettingsTable).limit(1);
+  if (!row) {
+    [row] = await db.insert(businessSettingsTable).values(patch).returning();
+  } else {
+    [row] = await db.update(businessSettingsTable).set(patch).where(eq(businessSettingsTable.id, row.id)).returning();
+  }
+  invalidateBusinessSettingsCache();
+  res.json(row);
 });
 
 export default router;
