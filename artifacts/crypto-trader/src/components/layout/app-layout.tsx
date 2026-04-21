@@ -6,6 +6,7 @@ import { useTradeNotifications } from "@/hooks/use-trade-notifications";
 import { RiskBar } from "./risk-bar";
 import { Activity, Menu } from "lucide-react";
 import { NotificationBell } from "./notification-bell";
+import { FloatingSupport } from "@/components/floating-support";
 
 interface AppLayoutProps {
   children: ReactNode;
@@ -56,6 +57,7 @@ export function AppLayout({ children }: AppLayoutProps) {
           {children}
         </main>
       </div>
+      <FloatingSupport />
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { type ReactNode } from "react";
 import { Link, useLocation, Redirect } from "wouter";
 import { useAuth } from "@/lib/auth-context";
 import { RiskBar } from "./risk-bar";
+import { FloatingSupport } from "@/components/floating-support";
 import {
   LayoutDashboard,
   Users,
@@ -97,6 +98,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
         <AdminSidebar />
         <main className="flex-1 overflow-y-auto">{children}</main>
       </div>
+      <FloatingSupport />
     </div>
   );
 }
