@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
 import { PublicLayout } from "@/components/layout/public-layout";
-import { ChevronDown, HelpCircle, MessageCircle } from "lucide-react";
+import { ChevronDown, HelpCircle, MessageCircle, Phone } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface PublicFaq {
@@ -93,13 +93,23 @@ export default function FaqPage() {
           </div>
         )}
 
-        <div className="mt-12 border border-border rounded-2xl p-6 sm:p-8 text-center bg-card/40">
-          <MessageCircle className="w-8 h-8 text-primary mx-auto mb-3" />
-          <h3 className="text-lg font-bold text-foreground mb-1">Still have questions?</h3>
-          <p className="text-sm text-muted-foreground mb-4">Our team usually replies within a few hours.</p>
-          <Link href="/contact" className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-semibold rounded-lg transition-colors">
-            Contact support
-          </Link>
+        <div className="mt-12 border border-border rounded-2xl p-6 sm:p-8 bg-card/40 relative">
+          <a
+            href="tel:+919540271903"
+            className="absolute top-4 right-4 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/10 border border-primary/30 text-primary hover:bg-primary/20 transition-colors text-xs font-mono font-semibold"
+            title="Call support"
+          >
+            <Phone className="w-3.5 h-3.5" />
+            +91 95402 71903
+          </a>
+          <div className="text-center">
+            <MessageCircle className="w-8 h-8 text-primary mx-auto mb-3" />
+            <h3 className="text-lg font-bold text-foreground mb-1">Still have questions?</h3>
+            <p className="text-sm text-muted-foreground mb-4">Our team usually replies within a few hours.</p>
+            <Link href="/contact" className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-semibold rounded-lg transition-colors">
+              Contact support
+            </Link>
+          </div>
         </div>
       </section>
     </PublicLayout>
