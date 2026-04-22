@@ -4,6 +4,7 @@ setDefaultResultOrder("ipv4first");
 import app from "./app";
 import { logger } from "./lib/logger";
 import { bootstrapDefaultStrategy } from "./routes/strategies";
+import { bootstrapAdminUser } from "./lib/bootstrapAdmin";
 import { startMaxTradeDurationWatchdog } from "./lib/maxTradeDurationWatchdog";
 import { startSubscriptionExpiryWatchdog } from "./lib/subscriptionExpiryWatchdog";
 
@@ -28,6 +29,12 @@ app.listen(port, async (err) => {
   }
 
   logger.info({ port }, "Server listening");
+
+  try {
+    await bootstrapAdminUser();
+  } catch (bootstrapErr) {
+    logger.warn({ err: bootstrapErr }, "Failed to bootstrap admin user");
+  }
 
   try {
     await bootstrapDefaultStrategy();
