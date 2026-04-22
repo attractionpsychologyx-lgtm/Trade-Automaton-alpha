@@ -9,7 +9,13 @@
 # Run:    docker run -p 8080:8080 --env-file .env alpharapid
 # ============================================================================
 
-FROM node:20-alpine AS base
+# Use Debian-slim (glibc) — matches the Replit build environment so the
+# pnpm lockfile's native binaries (rollup, esbuild) resolve correctly.
+# Alpine uses musl and would need a separate lockfile.
+FROM node:20-slim AS base
+
+# Build tools needed for bcrypt native bindings
+RUN apt-get update && apt-get install -y python3 make g++ && rm -rf /var/lib/apt/lists/*
 
 # Install pnpm globally
 RUN npm install -g pnpm@10
@@ -23,7 +29,7 @@ COPY artifacts/api-server/package.json ./artifacts/api-server/
 COPY artifacts/crypto-trader/package.json ./artifacts/crypto-trader/
 COPY artifacts/mockup-sandbox/package.json ./artifacts/mockup-sandbox/
 
-# Use frozen lockfile for reproducible builds; ignore minimum-release-age in CI
+# Frozen lockfile for reproducible builds
 RUN pnpm install --frozen-lockfile
 
 # ── 2. Copy source ────────────────────────────────────────────────────────
@@ -34,8 +40,8 @@ COPY scripts/ ./scripts/
 RUN pnpm run typecheck:libs
 
 # ── 4. Build React frontend ──────────────────────────────────────────────
-# PORT is required by vite.config.ts for config validation; it is not used in
-# the build output. BASE_PATH=/ for single-domain production deployment.
+# PORT is required by vite.config.ts for config validation only — not used
+# in the build output. BASE_PATH=/ for single-domain production deployment.
 ENV PORT=3000
 ENV BASE_PATH=/
 RUN pnpm --filter @workspace/crypto-trader run build
@@ -51,7 +57,7 @@ RUN cp -r artifacts/crypto-trader/dist/. artifacts/api-server/dist/public/
 RUN pnpm prune --prod --no-optional 2>/dev/null || true
 
 # ── Production image ──────────────────────────────────────────────────────
-FROM node:20-alpine AS production
+FROM node:20-slim AS production
 
 WORKDIR /app
 
