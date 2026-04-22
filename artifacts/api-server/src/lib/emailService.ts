@@ -128,7 +128,7 @@ export async function sendVerificationEmail(toEmail: string, toName: string, tok
     subject: "Verify your ALPHARAPID account",
     html: BASE_HTML(`
       <h2 style="margin:0 0 8px;color:#fff;font-size:20px;">Verify your email address</h2>
-      <p style="margin:0 0 24px;color:#888;font-size:14px;">Hi ${toName}, click the button below to verify your email and activate your account.</p>
+      <p style="margin:0 0 24px;color:#888;font-size:14px;">Hi ${esc(toName)}, click the button below to verify your email and activate your account.</p>
       <a href="${verifyUrl}" style="display:inline-block;background:#0ea5e9;color:#fff;text-decoration:none;padding:12px 28px;border-radius:8px;font-size:14px;font-weight:600;">Verify Email Address</a>
       <p style="margin:24px 0 0;color:#555;font-size:12px;">This link expires in 24 hours. If you didn't create an account, ignore this email.</p>
       <hr style="margin:24px 0;border:none;border-top:1px solid #222;">
@@ -144,7 +144,7 @@ export async function sendPasswordResetEmail(toEmail: string, toName: string, to
     subject: "Reset your ALPHARAPID password",
     html: BASE_HTML(`
       <h2 style="margin:0 0 8px;color:#fff;font-size:20px;">Reset your password</h2>
-      <p style="margin:0 0 24px;color:#888;font-size:14px;">Hi ${toName}, click the button below to set a new password. This link expires in 1 hour.</p>
+      <p style="margin:0 0 24px;color:#888;font-size:14px;">Hi ${esc(toName)}, click the button below to set a new password. This link expires in 1 hour.</p>
       <a href="${resetUrl}" style="display:inline-block;background:#0ea5e9;color:#fff;text-decoration:none;padding:12px 28px;border-radius:8px;font-size:14px;font-weight:600;">Reset Password</a>
       <p style="margin:24px 0 0;color:#555;font-size:12px;">If you didn't request this, you can safely ignore this email.</p>
       <hr style="margin:24px 0;border:none;border-top:1px solid #222;">
@@ -158,7 +158,7 @@ export async function sendWelcomeEmail(toEmail: string, toName: string): Promise
     to: toEmail,
     subject: "Welcome to ALPHARAPID 🚀",
     html: BASE_HTML(`
-      <h2 style="margin:0 0 8px;color:#fff;font-size:20px;">Welcome aboard, ${toName}!</h2>
+      <h2 style="margin:0 0 8px;color:#fff;font-size:20px;">Welcome aboard, ${esc(toName)}!</h2>
       <p style="margin:0 0 16px;color:#888;font-size:14px;">Your email is verified and your account is ready. Here's how to get your first automated trade firing in under 10 minutes:</p>
       <ol style="margin:0 0 24px 18px;padding:0;color:#bbb;font-size:14px;line-height:1.7;">
         <li>Pick a subscription plan that fits your trade size.</li>
@@ -178,7 +178,7 @@ export async function sendPasswordChangedEmail(toEmail: string, toName: string):
     subject: "Your ALPHARAPID password was changed",
     html: BASE_HTML(`
       <h2 style="margin:0 0 8px;color:#fff;font-size:20px;">Password changed</h2>
-      <p style="margin:0 0 16px;color:#888;font-size:14px;">Hi ${toName}, your account password was just updated.</p>
+      <p style="margin:0 0 16px;color:#888;font-size:14px;">Hi ${esc(toName)}, your account password was just updated.</p>
       <p style="margin:0 0 16px;color:#bbb;font-size:14px;">If this wasn't you, reset your password right now and contact support.</p>
       <a href="${APP_URL}/forgot-password" style="display:inline-block;background:#dc2626;color:#fff;text-decoration:none;padding:12px 28px;border-radius:8px;font-size:14px;font-weight:600;">This wasn't me — Reset Password</a>
       <hr style="margin:28px 0 16px;border:none;border-top:1px solid #222;">
@@ -198,7 +198,7 @@ export async function sendApiKeyAddedEmail(
     subject: `New ${exchange} API key connected to your account`,
     html: BASE_HTML(`
       <h2 style="margin:0 0 8px;color:#fff;font-size:20px;">API key connected</h2>
-      <p style="margin:0 0 16px;color:#888;font-size:14px;">Hi ${toName}, a new exchange API key was just added to your ALPHARAPID account.</p>
+      <p style="margin:0 0 16px;color:#888;font-size:14px;">Hi ${esc(toName)}, a new exchange API key was just added to your ALPHARAPID account.</p>
       <div style="background:#0a0a0a;border:1px solid #222;border-radius:8px;padding:14px 18px;margin:0 0 20px;font-family:monospace;font-size:13px;color:#fff;">
         ${exchange} · ${maskedKey}
       </div>
@@ -235,7 +235,7 @@ export async function sendSubscriptionExpiringEmail(
     html: BASE_HTML(`
       <div style="background:${color};color:#fff;padding:8px 14px;border-radius:6px;display:inline-block;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;margin-bottom:14px;">Renewal needed</div>
       <h2 style="margin:0 0 8px;color:#fff;font-size:20px;">Your subscription is ${urgency}</h2>
-      <p style="margin:0 0 16px;color:#888;font-size:14px;">Hi ${toName}, your ALPHARAPID subscription expires on <strong style="color:#fff;">${fmtDateShort(expiresAt)}</strong>.</p>
+      <p style="margin:0 0 16px;color:#888;font-size:14px;">Hi ${esc(toName)}, your ALPHARAPID subscription expires on <strong style="color:#fff;">${fmtDateShort(expiresAt)}</strong>.</p>
       <p style="margin:0 0 16px;color:#bbb;font-size:14px;">After expiry, automated trades will <strong>stop firing</strong> on your connected accounts. Any open position you hold won't be auto-closed by the bot — please either renew now or manually flatten before expiry.</p>
       <a href="${APP_URL}/subscription" style="display:inline-block;background:#0ea5e9;color:#fff;text-decoration:none;padding:12px 28px;border-radius:8px;font-size:14px;font-weight:600;">Renew Subscription</a>
       <hr style="margin:28px 0 16px;border:none;border-top:1px solid #222;">
@@ -255,7 +255,7 @@ export async function sendSubscriptionExpiredEmail(
     html: BASE_HTML(`
       <div style="background:#dc2626;color:#fff;padding:8px 14px;border-radius:6px;display:inline-block;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;margin-bottom:14px;">Trades stopped</div>
       <h2 style="margin:0 0 8px;color:#fff;font-size:20px;">Subscription expired</h2>
-      <p style="margin:0 0 16px;color:#888;font-size:14px;">Hi ${toName}, your subscription expired on <strong style="color:#fff;">${fmtDateShort(expiredAt)}</strong>. Automated trading on all your connected exchange accounts has been paused.</p>
+      <p style="margin:0 0 16px;color:#888;font-size:14px;">Hi ${esc(toName)}, your subscription expired on <strong style="color:#fff;">${fmtDateShort(expiredAt)}</strong>. Automated trading on all your connected exchange accounts has been paused.</p>
       <p style="margin:0 0 16px;color:#bbb;font-size:14px;"><strong style="color:#fff;">Note:</strong> Any open positions you had at expiry are still on the exchange — they were not auto-closed. Either renew below to resume the bot, or manually close them on Delta/Binance.</p>
       <a href="${APP_URL}/subscription" style="display:inline-block;background:#0ea5e9;color:#fff;text-decoration:none;padding:12px 28px;border-radius:8px;font-size:14px;font-weight:600;">Renew Subscription</a>
       <hr style="margin:28px 0 16px;border:none;border-top:1px solid #222;">
@@ -275,6 +275,18 @@ export interface TaxBreakdown {
   totalAmount: number;     // base + tax (= what user paid)
   components: Array<{ label: string; rate: number; amount: number }>;
   pricesIncludeTax: boolean;
+  /** True for sales to customers outside India (zero-rated under GST §16). */
+  exportOfServices?: boolean;
+}
+
+export interface BillingSnapshot {
+  name?: string | null;
+  address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  postalCode?: string | null;
+  country?: string | null;
+  email?: string | null;
 }
 
 export interface InvoiceEmailArgs {
@@ -294,6 +306,24 @@ export interface InvoiceEmailArgs {
   originalAmount?: string | number | null;
   paidAt: Date;
   tax?: TaxBreakdown | null;
+  billing?: BillingSnapshot | null;
+}
+
+/**
+ * Escape a string for safe interpolation into HTML email templates. The
+ * billing snapshot contains user-supplied PII (name, address, etc.) that
+ * gets rendered into outbound invoice emails — without escaping, an
+ * attacker could inject phishing markup that downstream mail clients may
+ * render. This is a persistent injection sink, so we escape on render.
+ */
+function esc(value: unknown): string {
+  if (value == null) return "";
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function fmtMoney(amount: string | number, currency: string): string {
@@ -329,8 +359,31 @@ export function computeTaxBreakdown(args: {
   pricesIncludeTax: boolean;
   businessState?: string | null;
   userState?: string | null;
+  /**
+   * ISO country code of the customer. Indian GST only applies to customers
+   * inside India — sales to other countries are an export of services and
+   * are zero-rated under IGST §16. Returning a "no tax" breakdown means the
+   * full paid amount is treated as the base, no tax components are shown,
+   * and the invoice will render as a non-taxable receipt.
+   */
+  userCountry?: string | null;
 }): TaxBreakdown {
   const rate = args.gstRate;
+  // Export of services (customer outside India) → zero-rated. We still
+  // return a TaxBreakdown for the email template to render so the invoice
+  // can show "GST: Not applicable (export of services)" cleanly.
+  const isExport = !!args.userCountry && args.userCountry.trim().toUpperCase() !== "IN";
+  if (isExport) {
+    return {
+      rate: 0,
+      taxAmount: 0,
+      baseAmount: Number(args.paidAmount.toFixed(2)),
+      totalAmount: Number(args.paidAmount.toFixed(2)),
+      components: [],
+      pricesIncludeTax: args.pricesIncludeTax,
+      exportOfServices: true,
+    };
+  }
   const intraState =
     !!args.businessState && !!args.userState &&
     args.businessState.trim().toLowerCase() === args.userState.trim().toLowerCase();
@@ -368,10 +421,12 @@ export function computeTaxBreakdown(args: {
 export async function sendPaymentInvoiceEmail(args: InvoiceEmailArgs): Promise<EmailResult> {
   const business = await getBusinessSettings();
 
+  // All values flowing through `row` originate from user/admin input or
+  // payment-gateway responses — escape on render to keep email HTML safe.
   const row = (label: string, value: string) => `
     <tr>
-      <td style="padding:8px 0;color:#888;font-size:13px;">${label}</td>
-      <td style="padding:8px 0;color:#fff;font-size:13px;text-align:right;font-weight:600;">${value}</td>
+      <td style="padding:8px 0;color:#888;font-size:13px;">${esc(label)}</td>
+      <td style="padding:8px 0;color:#fff;font-size:13px;text-align:right;font-weight:600;">${esc(value)}</td>
     </tr>`;
 
   const discountRows = args.discountAmount && args.originalAmount
@@ -384,27 +439,52 @@ export async function sendPaymentInvoiceEmail(args: InvoiceEmailArgs): Promise<E
     ? row("Payment Method", `${args.gateway.toUpperCase()} (${args.paymentType})`)
     : row("Payment Method", args.paymentType);
 
-  const taxRows = args.tax
+  // Tax rows: skip entirely for export-of-services (we render an explanatory
+  // note instead so the customer understands why no GST is charged).
+  const isExport = args.tax?.exportOfServices === true;
+  const taxRows = args.tax && !isExport && args.tax.components.length > 0
     ? row("Subtotal (excl. tax)", fmtMoney(args.tax.baseAmount, args.currency)) +
       args.tax.components.map(c => row(c.label, fmtMoney(c.amount, args.currency))).join("")
     : "";
+  const exportNoteRow = isExport
+    ? row("GST", "Not applicable (export of services)")
+    : "";
 
-  const gstinRow = business?.gstin ? row("Our GSTIN", business.gstin) : "";
+  const gstinRow = business?.gstin && !isExport ? row("Our GSTIN", business.gstin) : "";
   const hsnRow = business?.hsnCode ? row("HSN/SAC", business.hsnCode) : "";
 
   const fromBlock = business
     ? `
-      <div style="background:#0a0a0a;border:1px solid #222;border-radius:8px;padding:12px 16px;margin-bottom:16px;">
+      <div style="background:#0a0a0a;border:1px solid #222;border-radius:8px;padding:12px 16px;margin-bottom:12px;">
         <p style="margin:0 0 4px;color:#0ea5e9;font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;">From</p>
-        <p style="margin:0;color:#fff;font-size:13px;font-weight:600;">${business.businessName}</p>
-        ${business.businessAddress ? `<p style="margin:4px 0 0;color:#888;font-size:12px;line-height:1.5;white-space:pre-line;">${business.businessAddress}</p>` : ""}
-        ${business.gstin ? `<p style="margin:4px 0 0;color:#888;font-size:12px;">GSTIN: <span style="color:#fff;font-family:monospace;">${business.gstin}</span></p>` : ""}
-        ${business.businessEmail ? `<p style="margin:4px 0 0;color:#888;font-size:12px;">${business.businessEmail}</p>` : ""}
+        <p style="margin:0;color:#fff;font-size:13px;font-weight:600;">${esc(business.businessName)}</p>
+        ${business.businessAddress ? `<p style="margin:4px 0 0;color:#888;font-size:12px;line-height:1.5;white-space:pre-line;">${esc(business.businessAddress)}</p>` : ""}
+        ${business.gstin ? `<p style="margin:4px 0 0;color:#888;font-size:12px;">GSTIN: <span style="color:#fff;font-family:monospace;">${esc(business.gstin)}</span></p>` : ""}
+        ${business.businessEmail ? `<p style="margin:4px 0 0;color:#888;font-size:12px;">${esc(business.businessEmail)}</p>` : ""}
       </div>`
     : "";
 
+  // Bill To block — rendered when we have any billing-snapshot details.
+  // Always falls back to the user's name + email so the invoice is never
+  // missing a Bill To.
+  const b = args.billing ?? {};
+  const billLines = [
+    b.name || args.toName,
+    b.address,
+    [b.city, b.state, b.postalCode].filter(Boolean).join(", "),
+    b.country,
+    b.email || args.toEmail,
+  ].filter(Boolean) as string[];
+  // Every value here is user-controlled PII. We HTML-escape on render to
+  // prevent stored XSS / phishing-markup injection in the outbound email.
+  const billToBlock = `
+      <div style="background:#0a0a0a;border:1px solid #222;border-radius:8px;padding:12px 16px;margin-bottom:16px;">
+        <p style="margin:0 0 4px;color:#0ea5e9;font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;">Bill To</p>
+        ${billLines.map((l, i) => `<p style="margin:${i === 0 ? "0" : "2px 0 0"};color:${i === 0 ? "#fff" : "#888"};font-size:${i === 0 ? "13" : "12"}px;font-weight:${i === 0 ? "600" : "400"};line-height:1.5;">${esc(l)}</p>`).join("")}
+      </div>`;
+
   const footerLine = business?.invoiceFooter
-    ? `<p style="margin:12px 0 0;color:#666;font-size:11px;line-height:1.6;">${business.invoiceFooter}</p>`
+    ? `<p style="margin:12px 0 0;color:#666;font-size:11px;line-height:1.6;">${esc(business.invoiceFooter)}</p>`
     : "";
 
   return safeSend({
@@ -414,14 +494,15 @@ export async function sendPaymentInvoiceEmail(args: InvoiceEmailArgs): Promise<E
     html: BASE_HTML(`
       <h2 style="margin:0 0 8px;color:#fff;font-size:20px;">Payment received</h2>
       <p style="margin:0 0 24px;color:#888;font-size:14px;">
-        Hi ${args.toName}, thank you for subscribing to <strong style="color:#fff;">${args.planName}</strong>.
-        Your subscription is now active. ${args.tax ? "This is your tax invoice." : "This is your receipt."}
+        Hi ${esc(args.toName)}, thank you for subscribing to <strong style="color:#fff;">${esc(args.planName)}</strong>.
+        Your subscription is now active. ${args.tax && !isExport ? "This is your tax invoice." : "This is your receipt."}
       </p>
 
       ${fromBlock}
+      ${billToBlock}
 
       <div style="background:#0a0a0a;border:1px solid #222;border-radius:8px;padding:16px 20px;margin-bottom:20px;">
-        <p style="margin:0 0 12px;color:#0ea5e9;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;">${args.tax ? "Tax Invoice" : "Invoice"}</p>
+        <p style="margin:0 0 12px;color:#0ea5e9;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;">${args.tax && !isExport ? "Tax Invoice" : "Invoice"}</p>
         <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
           ${row("Invoice Number", args.invoiceNumber)}
           ${row("Date", fmtDate(args.paidAt))}
@@ -432,6 +513,7 @@ export async function sendPaymentInvoiceEmail(args: InvoiceEmailArgs): Promise<E
           ${discountRows}
           ${gstinRow}
           ${hsnRow}
+          ${exportNoteRow}
           ${taxRows ? `<tr><td colspan="2" style="border-top:1px solid #222;padding:0;"></td></tr>${taxRows}` : ""}
           <tr><td colspan="2" style="border-top:1px solid #222;padding:0;"></td></tr>
           <tr>

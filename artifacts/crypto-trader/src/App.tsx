@@ -14,6 +14,7 @@ import StrategyPerformancePage from "@/pages/strategy-performance";
 import AccountPerformancePage from "@/pages/account-performance";
 import ApiKeysPage from "@/pages/api-keys";
 import SubscriptionPage from "@/pages/subscription";
+import CheckoutPage from "@/pages/checkout";
 import StrategiesPage from "@/pages/strategies";
 import TradingPage from "@/pages/trading";
 import TradeLogsPage from "@/pages/logs-trades";
@@ -93,6 +94,7 @@ function Router() {
       <Route path="/accounts/:apiKeyId/performance" component={AccountPerformancePage} />
       <Route path="/api-keys" component={ApiKeysPage} />
       <Route path="/subscription" component={SubscriptionPage} />
+      <Route path="/checkout" component={CheckoutPage} />
       <Route path="/strategies" component={StrategiesPage} />
       <Route path="/trading" component={TradingPage} />
       <Route path="/logs/trades" component={TradeLogsPage} />

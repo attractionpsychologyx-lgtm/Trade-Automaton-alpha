@@ -41,14 +41,18 @@ app.use(cors({
   credentials: true,
 }));
 
+// Body limit raised to 6mb so the admin logo/favicon uploader can accept up
+// to ~5mb of base64 image data (which inflates ~33% over the raw bytes).
+// All other JSON payloads are tiny by comparison.
 app.use(express.json({
+  limit: "6mb",
   verify: (req: any, _res, buf) => {
     if (req.url?.startsWith("/api/webhooks/")) {
       req.rawBody = buf;
     }
   },
 }));
-app.use(express.urlencoded({ extended: true }));
+app.use(express.urlencoded({ extended: true, limit: "6mb" }));
 app.use(cookieParser());
 
 app.use(

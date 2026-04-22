@@ -5,6 +5,7 @@ import {
   computeTaxBreakdown,
   getBusinessSettings,
   type TaxBreakdown,
+  type BillingSnapshot,
 } from "../emailService";
 import { logger } from "../logger";
 
@@ -22,9 +23,23 @@ export async function activatePayment(invoiceNumber: string, providerRef?: strin
   if (pending.status !== "pending") return { activated: false, reason: `already_${pending.status}` };
 
   let tax: TaxBreakdown | null = null;
+  let billing: BillingSnapshot | null = null;
   try {
     const business = await getBusinessSettings();
     const [user] = await db.select().from(usersTable).where(eq(usersTable.id, pending.userId));
+    // Snapshot the user's billing-address state at activation time. Even if
+    // they later change their address, this invoice keeps the original.
+    if (user) {
+      billing = {
+        name: user.billingName || user.name,
+        address: user.billingAddress,
+        city: user.billingCity,
+        state: user.userState,
+        postalCode: user.billingPostalCode,
+        country: user.userCountry,
+        email: user.email,
+      };
+    }
     if (business?.gstEnabled) {
       const paid = Number(pending.amount);
       const rate = Number(business.gstRate ?? 18);
@@ -41,6 +56,7 @@ export async function activatePayment(invoiceNumber: string, providerRef?: strin
           pricesIncludeTax: true,
           businessState: business.placeOfSupply,
           userState: user?.userState ?? null,
+          userCountry: user?.userCountry ?? "IN",
         });
         // Sanity check: if the result has any non-finite component, drop
         // the breakdown rather than persist NaN into a NUMERIC column.
@@ -55,12 +71,14 @@ export async function activatePayment(invoiceNumber: string, providerRef?: strin
   }
 
   // Atomic claim: only the first caller that flips pending → approved gets
-  // to apply side effects. Tax breakdown is included so it lands atomically.
+  // to apply side effects. Tax + billing snapshots are included so they land
+  // atomically with the status flip.
   const claimed = await db.update(paymentsTable).set({
     status: "approved",
     transactionId: providerRef ?? sql`${paymentsTable.transactionId}`,
     adminNote: "Auto-approved via gateway webhook",
     ...(tax ? { taxAmount: String(tax.taxAmount), taxBreakdown: tax } : {}),
+    ...(billing ? { billingSnapshot: billing } : {}),
   }).where(and(
     eq(paymentsTable.invoiceNumber, invoiceNumber),
     eq(paymentsTable.status, "pending"),
@@ -103,6 +121,13 @@ export async function activatePayment(invoiceNumber: string, providerRef?: strin
         logger.warn({ userId: payment.userId, invoice: invoiceNumber }, "No email on user — skipping invoice email");
         return;
       }
+      // Prefer the immutable snapshot we just persisted onto the payment row
+      // so that future re-sends/admin-resends always reflect what was true at
+      // activation time, even if the user later edits their billing address.
+      // Fall back to the freshly-built `billing` object (same value) if for
+      // some reason the column is null after the round-trip.
+      const billingForEmail =
+        (payment.billingSnapshot as BillingSnapshot | null) ?? billing ?? null;
       const result = await sendPaymentInvoiceEmail({
         toEmail: user.email,
         toName: user.name || user.email,
@@ -120,6 +145,7 @@ export async function activatePayment(invoiceNumber: string, providerRef?: strin
         originalAmount: payment.originalAmount,
         paidAt: new Date(),
         tax,
+        billing: billingForEmail,
       });
       if (!result.sent) {
         logger.warn({ invoice: invoiceNumber, reason: result.message }, "Invoice email not sent");

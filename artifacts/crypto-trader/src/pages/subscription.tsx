@@ -3,12 +3,11 @@ import {
   useCancelSubscription,
   getGetSubscriptionQueryKey,
 } from "@workspace/api-client-react";
-import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppLayout } from "@/components/layout/app-layout";
-import { Check, Clock, IndianRupee, DollarSign, X, CreditCard, Tag, Loader2, TrendingUp } from "lucide-react";
+import { Check, Clock, IndianRupee, DollarSign, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { useState } from "react";
 import { Link } from "wouter";
 
 interface EnabledGateway {
@@ -33,8 +32,6 @@ interface ApiPlan {
 export default function SubscriptionPage() {
   const queryClient = useQueryClient();
   const [currency, setCurrency] = useState<"usd" | "inr">("usd");
-
-  const [payingPlan, setPayingPlan] = useState<ApiPlan | null>(null);
 
   const { data: subscription } = useGetSubscription();
   const cancelSubscription = useCancelSubscription();
@@ -203,17 +200,17 @@ export default function SubscriptionPage() {
                         Current plan
                       </div>
                     ) : (
-                      <button
-                        onClick={() => setPayingPlan(plan)}
+                      <Link
+                        href={`/checkout?planId=${plan.id}`}
                         className={cn(
-                          "w-full py-2 rounded text-xs font-medium transition-colors",
+                          "block w-full py-2 rounded text-xs font-medium transition-colors text-center",
                           isPopular
                             ? "bg-primary text-primary-foreground hover:opacity-90"
                             : "border border-border text-foreground hover:border-primary/50 hover:text-primary"
                         )}
                       >
                         Subscribe for {priceDisplay}
-                      </button>
+                      </Link>
                     )}
                   </div>
                 </div>
@@ -242,372 +239,8 @@ export default function SubscriptionPage() {
           </div>
         )}
       </div>
-      {payingPlan && (
-        <PaymentModal
-          plan={payingPlan}
-          defaultCurrency={currency}
-          onClose={() => setPayingPlan(null)}
-        />
-      )}
     </AppLayout>
   );
 }
 
 
-function PaymentModal({
-  plan,
-  defaultCurrency,
-  onClose,
-}: {
-  plan: ApiPlan;
-  defaultCurrency: "usd" | "inr";
-  onClose: () => void;
-}) {
-  const queryClient = useQueryClient();
-  const [currency, setCurrency] = useState<"inr" | "usd">(defaultCurrency);
-  const [gateway, setGateway] = useState("");
-  const [transactionId, setTransactionId] = useState("");
-  const [proofNotes, setProofNotes] = useState("");
-
-  const { data: enabledGateways = [], isLoading: gwLoading } = useQuery<EnabledGateway[]>({
-    queryKey: ["enabled-gateways"],
-    queryFn: async () => {
-      const res = await fetch("/api/payment-gateways/enabled", { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to load payment options");
-      return res.json() as Promise<EnabledGateway[]>;
-    },
-    staleTime: 60_000,
-  });
-
-  // Currency-aware gateway gating:
-  //  • INR  → only Indian gateways (Razorpay/UPI etc. — category "india")
-  //  • USD  → PayPal/Stripe (category "online") + crypto gateways (category "crypto")
-  // This prevents users picking PayPal for an INR invoice or Razorpay for a USD invoice.
-  const onlineGateways = enabledGateways.filter(g =>
-    currency === "inr"
-      ? g.category === "india"
-      : g.category === "crypto" || g.category === "online"
-  );
-  const selectedGateway = onlineGateways.find(g => g.name === gateway);
-
-  // Auto-select first gateway when list loads OR when currency changes and the
-  // previously selected gateway is no longer valid for the new currency.
-  useEffect(() => {
-    if (onlineGateways.length === 0) return;
-    if (!gateway || !onlineGateways.some(g => g.name === gateway)) {
-      setGateway(onlineGateways[0].name);
-    }
-  }, [onlineGateways, gateway]);
-  const [couponInput, setCouponInput] = useState("");
-  const [appliedCoupon, setAppliedCoupon] = useState<{
-    code: string;
-    discountAmount: number;
-    finalAmount: number;
-    description: string | null;
-  } | null>(null);
-
-  const baseAmount = currency === "inr" && plan.priceInr > 0 ? plan.priceInr : plan.priceMonthly;
-  const symbol = currency === "inr" && plan.priceInr > 0 ? "₹" : "$";
-  const baseLabel = `${symbol}${baseAmount.toLocaleString(currency === "inr" ? "en-IN" : "en-US")}`;
-  const finalAmount = appliedCoupon ? appliedCoupon.finalAmount : baseAmount;
-  const finalLabel = `${symbol}${finalAmount.toLocaleString(currency === "inr" ? "en-IN" : "en-US")}`;
-
-  const validateCoupon = useMutation({
-    mutationFn: async () => {
-      const res = await fetch("/api/coupons/validate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ code: couponInput.trim(), planId: plan.id, currency }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error((json as { error?: string }).error || "Invalid coupon");
-      return json as { code: string; discountAmount: number; finalAmount: number; description: string | null };
-    },
-    onSuccess: (data) => {
-      setAppliedCoupon(data);
-      toast.success(`Coupon ${data.code} applied`);
-    },
-    onError: (e: Error) => {
-      setAppliedCoupon(null);
-      toast.error(e.message);
-    },
-  });
-
-  // re-validate when currency changes
-  const handleCurrencyChange = (c: "inr" | "usd") => {
-    setCurrency(c);
-    if (appliedCoupon) {
-      setAppliedCoupon(null);
-      setCouponInput("");
-      toast.info("Re-apply coupon for new currency");
-    }
-  };
-
-  const mutation = useMutation({
-    mutationFn: async () => {
-      // Try real online checkout first
-      const checkoutRes = await fetch("/api/billing/checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          planId: plan.id,
-          gateway,
-          currency,
-          couponCode: appliedCoupon?.code,
-        }),
-      });
-
-      if (checkoutRes.ok) {
-        const data = await checkoutRes.json() as { redirectUrl?: string; invoiceNumber?: string };
-        if (data.redirectUrl) {
-          return { kind: "redirect" as const, url: data.redirectUrl };
-        }
-      }
-
-      const checkoutErr = await checkoutRes.json().catch(() => ({})) as { error?: string };
-
-      // If checkout isn't supported for this gateway, fall back to manual reference flow
-      const isUnsupported = checkoutRes.status === 400 && /not yet wired up|missing API credentials/i.test(checkoutErr.error ?? "");
-      if (!isUnsupported) {
-        throw new Error(checkoutErr.error || "Failed to start payment");
-      }
-
-      const res = await fetch("/api/billing/offline", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          planId: plan.id,
-          gateway,
-          transactionId: transactionId.trim() || undefined,
-          proofNotes: proofNotes.trim() || undefined,
-          currency,
-          couponCode: appliedCoupon?.code,
-        }),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({})) as { error?: string };
-        throw new Error(err.error || "Failed to submit payment");
-      }
-      return { kind: "manual" as const };
-    },
-    onSuccess: (result) => {
-      if (result.kind === "redirect") {
-        toast.info("Redirecting to payment gateway...");
-        window.location.href = result.url;
-        return;
-      }
-      toast.success("Payment submitted — admin will verify and activate your plan shortly");
-      queryClient.invalidateQueries({ queryKey: ["my-payments"] });
-      queryClient.invalidateQueries({ queryKey: getGetSubscriptionQueryKey() });
-      onClose();
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4" onClick={onClose}>
-      <div className="bg-card border border-border rounded-lg w-full max-w-md max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-        <div className="px-5 py-4 border-b border-border flex items-start justify-between gap-3">
-          <div>
-            <h3 className="font-semibold text-foreground flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-primary" />
-              Complete Payment
-            </h3>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              {plan.name} — {plan.durationDays} days access
-            </p>
-          </div>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="p-5 space-y-4">
-          {/* Currency */}
-          <div>
-            <label className="text-xs text-muted-foreground block mb-1.5">Pay in</label>
-            <div className="flex gap-2">
-              {(["inr", "usd"] as const).map(c => (
-                <button
-                  key={c}
-                  onClick={() => handleCurrencyChange(c)}
-                  className={cn(
-                    "flex-1 py-1.5 text-xs rounded border transition-colors flex items-center justify-center gap-1",
-                    currency === c
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-background text-foreground border-input hover:border-primary/50"
-                  )}
-                >
-                  {c === "inr" ? <><IndianRupee className="w-3 h-3" />INR</> : <><DollarSign className="w-3 h-3" />USD</>}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Coupon code */}
-          <div>
-            <label className="text-xs text-muted-foreground block mb-1.5 flex items-center gap-1">
-              <Tag className="w-3 h-3" />
-              Coupon Code <span className="text-muted-foreground/60">(optional)</span>
-            </label>
-            {appliedCoupon ? (
-              <div className="flex items-center justify-between bg-green-500/10 border border-green-500/30 rounded px-3 py-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Check className="w-3.5 h-3.5 text-green-400 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-mono font-semibold text-green-400">{appliedCoupon.code}</p>
-                    {appliedCoupon.description && (
-                      <p className="text-[10px] text-muted-foreground truncate">{appliedCoupon.description}</p>
-                    )}
-                  </div>
-                </div>
-                <button
-                  onClick={() => { setAppliedCoupon(null); setCouponInput(""); }}
-                  className="text-xs text-muted-foreground hover:text-destructive shrink-0 ml-2"
-                >
-                  Remove
-                </button>
-              </div>
-            ) : (
-              <div className="flex gap-2">
-                <input
-                  value={couponInput}
-                  onChange={e => setCouponInput(e.target.value.toUpperCase())}
-                  placeholder="Enter coupon code"
-                  className="flex-1 text-sm bg-background border border-input rounded px-3 py-2 text-foreground uppercase font-mono placeholder:text-muted-foreground placeholder:normal-case placeholder:font-sans focus:outline-none focus:ring-1 focus:ring-primary"
-                />
-                <button
-                  onClick={() => validateCoupon.mutate()}
-                  disabled={!couponInput.trim() || validateCoupon.isPending}
-                  className="text-xs px-4 rounded bg-muted hover:bg-muted/80 text-foreground disabled:opacity-50 flex items-center gap-1"
-                >
-                  {validateCoupon.isPending ? <Loader2 className="w-3 h-3 animate-spin" /> : "Apply"}
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Amount summary */}
-          <div className="bg-primary/5 border border-primary/20 rounded p-3 space-y-1.5">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-muted-foreground">Plan price</span>
-              <span className={cn("font-mono", appliedCoupon && "line-through text-muted-foreground")}>
-                {baseLabel}
-              </span>
-            </div>
-            {appliedCoupon && (
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-green-400">Discount ({appliedCoupon.code})</span>
-                <span className="font-mono text-green-400">
-                  -{symbol}{appliedCoupon.discountAmount.toLocaleString(currency === "inr" ? "en-IN" : "en-US")}
-                </span>
-              </div>
-            )}
-            <div className="flex items-center justify-between pt-1.5 border-t border-primary/20">
-              <span className="text-xs text-muted-foreground">Amount to pay</span>
-              <span className="text-xl font-bold font-mono text-primary">{finalLabel}</span>
-            </div>
-          </div>
-
-          {/* Payment method */}
-          <div>
-            <label className="text-xs text-muted-foreground block mb-1.5">Payment Method</label>
-            {gwLoading ? (
-              <div className="flex items-center gap-2 text-xs text-muted-foreground py-2">
-                <Loader2 className="w-3 h-3 animate-spin" /> Loading payment options…
-              </div>
-            ) : enabledGateways.length === 0 ? (
-              <div className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded p-2.5">
-                No payment methods are currently enabled. Please <Link href="/contact" className="underline">contact support</Link>.
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                {onlineGateways.map(g => (
-                  <button
-                    key={g.name}
-                    type="button"
-                    onClick={() => setGateway(g.name)}
-                    className={cn(
-                      "w-full text-left flex items-center justify-between gap-2 px-3 py-2 rounded border transition-colors",
-                      gateway === g.name
-                        ? "border-primary bg-primary/10"
-                        : "border-input bg-background hover:border-primary/40"
-                    )}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className={cn(
-                        "w-3 h-3 rounded-full border-2 shrink-0",
-                        gateway === g.name ? "border-primary bg-primary" : "border-muted-foreground/40"
-                      )} />
-                      <span className="text-sm font-medium text-foreground truncate">{g.displayName}</span>
-                      <span className="text-[10px] uppercase tracking-wider text-muted-foreground/60 shrink-0">
-                        {g.category === "crypto" ? "Crypto" : g.category === "india" ? "India" : "Online"}
-                      </span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Instructions */}
-          {selectedGateway && (
-            <div className="bg-blue-500/5 border border-blue-500/20 rounded p-3 text-xs text-muted-foreground space-y-1">
-              <p className="text-foreground font-medium">Paying with {selectedGateway.displayName}</p>
-              <p>
-                Complete the {finalLabel} transfer using <strong className="text-foreground">{selectedGateway.displayName}</strong>,
-                then enter the transaction reference below — admin will verify and activate your plan.
-              </p>
-              <p className="pt-1">
-                Need help? <Link href="/contact" className="text-primary hover:underline">Contact us</Link>
-              </p>
-            </div>
-          )}
-
-          {/* Transaction ID */}
-          <div>
-            <label className="text-xs text-muted-foreground block mb-1.5">
-              Transaction Hash / Reference
-            </label>
-            <input
-              value={transactionId}
-              onChange={e => setTransactionId(e.target.value)}
-              placeholder="Tx hash, payment ID, or reference"
-              className="w-full text-sm bg-background border border-input rounded px-3 py-2 text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-            />
-          </div>
-
-          {/* Notes */}
-          <div>
-            <label className="text-xs text-muted-foreground block mb-1.5">
-              Additional Notes <span className="text-muted-foreground/60">(optional)</span>
-            </label>
-            <textarea
-              value={proofNotes}
-              onChange={e => setProofNotes(e.target.value)}
-              placeholder="Any details to help admin verify your payment..."
-              rows={2}
-              className="w-full text-sm bg-background border border-input rounded px-3 py-2 text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:ring-1 focus:ring-primary"
-            />
-          </div>
-        </div>
-
-        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-border">
-          <button onClick={onClose} className="text-xs px-3 py-1.5 rounded bg-muted hover:bg-muted/80 text-foreground">
-            Cancel
-          </button>
-          <button
-            onClick={() => mutation.mutate()}
-            disabled={mutation.isPending}
-            className="text-xs px-4 py-1.5 rounded bg-primary hover:bg-primary/90 text-primary-foreground disabled:opacity-50"
-          >
-            {mutation.isPending ? "Submitting..." : "Submit Payment"}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}

@@ -252,6 +252,15 @@ router.get("/auth/me", async (req, res): Promise<void> => {
     tradingEnabled: user.tradingEnabled,
     selectedAlgorithm: user.selectedAlgorithm,
     createdAt: user.createdAt,
+    // Billing fields — used by the /checkout page to pre-fill the address
+    // form for returning customers. Safe to expose since the user owns this
+    // data; we already gate on session ownership above.
+    billingName: user.billingName,
+    billingAddress: user.billingAddress,
+    billingCity: user.billingCity,
+    userState: user.userState,
+    billingPostalCode: user.billingPostalCode,
+    userCountry: user.userCountry,
   });
 });
 

@@ -25,6 +25,18 @@ export const usersTable = pgTable("users", {
   // Indian state for GST place-of-supply (e.g. "Maharashtra", "Karnataka").
   // Used by the invoice generator to decide CGST+SGST vs IGST.
   userState: text("user_state"),
+  // ISO-2 country code (e.g. "IN", "US"). Drives whether GST applies at all
+  // — invoices to non-Indian customers are zero-rated (export of services).
+  // Defaults to "IN" so existing users keep their current treatment until
+  // they update their billing address.
+  userCountry: text("user_country").default("IN"),
+  // Billing-address fields collected at checkout. Snapshotted onto each
+  // payment so historical invoices remain correct even if the user later
+  // changes their address.
+  billingName: text("billing_name"),
+  billingAddress: text("billing_address"),
+  billingCity: text("billing_city"),
+  billingPostalCode: text("billing_postal_code"),
   // Tracks which expiry warning we last sent ("T-3", "T-1", "T-0", or null).
   // Lets the expiry watchdog avoid spamming the same user every hour.
   lastExpiryNoticeStage: text("last_expiry_notice_stage"),
@@ -88,6 +100,10 @@ export const paymentsTable = pgTable("payments", {
   // re-rendered later without recomputing from current settings.
   taxAmount: numeric("tax_amount", { precision: 12, scale: 2 }),
   taxBreakdown: jsonb("tax_breakdown"),
+  // Snapshot of the user's billing details (name, address, country, state)
+  // taken at activation time. Frozen with the payment so historical
+  // invoices keep showing the bill-to that was used at the time.
+  billingSnapshot: jsonb("billing_snapshot"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

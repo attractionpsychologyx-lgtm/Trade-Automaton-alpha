@@ -6,7 +6,7 @@ import { LogoMark } from "@/components/brand/logo";
 import { Receipt, Save, CheckCircle2, XCircle, Loader2, Info, Upload, Image as ImageIcon, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const MAX_LOGO_BYTES = 256 * 1024; // 256 KB cap (stored as data URL)
+const MAX_LOGO_BYTES = 5 * 1024 * 1024; // 5 MB cap (stored as data URL)
 const ALLOWED_TYPES = ["image/png", "image/svg+xml", "image/jpeg", "image/webp"];
 
 async function fileToDataUrl(file: File): Promise<string> {

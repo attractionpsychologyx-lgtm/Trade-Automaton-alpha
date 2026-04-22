@@ -34,16 +34,43 @@ router.get("/payment-gateways/enabled", async (_req, res): Promise<void> => {
 // ── User: create gateway checkout (real online payment) ──────────────────────
 router.post("/billing/checkout", requireAuth, async (req, res): Promise<void> => {
   const userId = req.session.userId as number;
-  const { planId, gateway, currency, couponCode } = req.body as {
+  const { planId, gateway, currency, couponCode, billing } = req.body as {
     planId: number;
     gateway: string;
     currency?: string;
     couponCode?: string;
+    billing?: {
+      name?: string;
+      address?: string;
+      city?: string;
+      state?: string;
+      postalCode?: string;
+      country?: string;
+    };
   };
 
   if (!planId || !gateway) {
     res.status(400).json({ error: "planId and gateway are required" });
     return;
+  }
+
+  // Persist billing details onto the user row BEFORE creating the payment
+  // so that activatePayment's snapshot picks them up. We treat any missing
+  // field as "no change" — partial updates only.
+  if (billing && typeof billing === "object") {
+    const patch: Record<string, string> = {};
+    if (typeof billing.name === "string" && billing.name.trim()) patch.billingName = billing.name.trim().slice(0, 200);
+    if (typeof billing.address === "string" && billing.address.trim()) patch.billingAddress = billing.address.trim().slice(0, 500);
+    if (typeof billing.city === "string" && billing.city.trim()) patch.billingCity = billing.city.trim().slice(0, 100);
+    if (typeof billing.state === "string" && billing.state.trim()) patch.userState = billing.state.trim().slice(0, 100);
+    if (typeof billing.postalCode === "string" && billing.postalCode.trim()) patch.billingPostalCode = billing.postalCode.trim().slice(0, 20);
+    if (typeof billing.country === "string" && billing.country.trim()) {
+      const c = billing.country.trim().toUpperCase().slice(0, 2);
+      if (/^[A-Z]{2}$/.test(c)) patch.userCountry = c;
+    }
+    if (Object.keys(patch).length > 0) {
+      await db.update(usersTable).set(patch).where(eq(usersTable.id, userId));
+    }
   }
 
   const provider = getProvider(gateway);
@@ -186,18 +213,44 @@ router.get("/billing/paypal/return", async (req, res): Promise<void> => {
 // ── User: submit offline / manual payment (kept for non-online gateways) ─────
 router.post("/billing/offline", requireAuth, async (req, res): Promise<void> => {
   const userId = req.session.userId as number;
-  const { planId, gateway, transactionId, proofNotes, currency, couponCode } = req.body as {
+  const { planId, gateway, transactionId, proofNotes, currency, couponCode, billing } = req.body as {
     planId: number;
     gateway: string;
     transactionId?: string;
     proofNotes?: string;
     currency?: string;
     couponCode?: string;
+    billing?: {
+      name?: string;
+      address?: string;
+      city?: string;
+      state?: string;
+      postalCode?: string;
+      country?: string;
+    };
   };
 
   if (!planId || !gateway) {
     res.status(400).json({ error: "planId and gateway are required" });
     return;
+  }
+
+  // Mirror the checkout endpoint: persist any provided billing fields onto
+  // the user row so admin-approval will snapshot the correct address.
+  if (billing && typeof billing === "object") {
+    const patch: Record<string, string> = {};
+    if (typeof billing.name === "string" && billing.name.trim()) patch.billingName = billing.name.trim().slice(0, 200);
+    if (typeof billing.address === "string" && billing.address.trim()) patch.billingAddress = billing.address.trim().slice(0, 500);
+    if (typeof billing.city === "string" && billing.city.trim()) patch.billingCity = billing.city.trim().slice(0, 100);
+    if (typeof billing.state === "string" && billing.state.trim()) patch.userState = billing.state.trim().slice(0, 100);
+    if (typeof billing.postalCode === "string" && billing.postalCode.trim()) patch.billingPostalCode = billing.postalCode.trim().slice(0, 20);
+    if (typeof billing.country === "string" && billing.country.trim()) {
+      const c = billing.country.trim().toUpperCase().slice(0, 2);
+      if (/^[A-Z]{2}$/.test(c)) patch.userCountry = c;
+    }
+    if (Object.keys(patch).length > 0) {
+      await db.update(usersTable).set(patch).where(eq(usersTable.id, userId));
+    }
   }
 
   const [plan] = await db.select().from(plansTable).where(eq(plansTable.id, planId));
