@@ -1,9 +1,10 @@
 import { type ReactNode, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { Activity, Menu, X, ArrowRight, TrendingUp, ChevronRight } from "lucide-react";
+import { Menu, X, ArrowRight, TrendingUp, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { RiskBar } from "./risk-bar";
 import { FloatingSupport } from "@/components/floating-support";
+import { LogoMark } from "@/components/brand/logo";
 
 const NAV_LINKS = [
   { href: "/", label: "Home" },
@@ -23,9 +24,7 @@ function PublicNav() {
         <div className="flex items-center justify-between h-16">
           {/* Logo */}
           <Link href="/" className="flex items-center gap-2.5 group">
-            <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center shadow-lg shadow-primary/30 group-hover:shadow-primary/50 transition-shadow">
-              <Activity className="w-4.5 h-4.5 text-primary-foreground" />
-            </div>
+            <LogoMark size="md" className="group-hover:shadow-primary/50 transition-shadow" />
             <span className="text-base font-bold tracking-tight font-mono text-foreground">ALPHARAPID</span>
           </Link>
 
@@ -95,9 +94,7 @@ function PublicFooter() {
           {/* Brand */}
           <div className="md:col-span-1">
             <Link href="/" className="flex items-center gap-2 mb-3">
-              <div className="w-7 h-7 bg-primary rounded flex items-center justify-center">
-                <Activity className="w-4 h-4 text-primary-foreground" />
-              </div>
+              <LogoMark size="sm" />
               <span className="font-bold font-mono text-sm text-foreground">ALPHARAPID</span>
             </Link>
             <p className="text-xs text-muted-foreground leading-relaxed">
