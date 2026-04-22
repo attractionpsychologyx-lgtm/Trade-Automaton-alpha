@@ -24,16 +24,18 @@ export function LogoMark({ className, size = "md" }: LogoMarkProps) {
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
-        strokeWidth="2.6"
+        strokeWidth="2.2"
         strokeLinecap="round"
         strokeLinejoin="round"
-        className="w-[60%] h-[60%] text-primary-foreground"
+        className="w-[68%] h-[68%] text-primary-foreground"
         aria-hidden="true"
       >
-        {/* Stylized "A" with upward arrow tip at apex — bullish breakout */}
-        <path d="M3.5 20.5 L12 3 L20.5 20.5" />
-        <path d="M8 14 H16" />
-        <path d="M9.5 5.5 L12 3 L14.5 5.5" />
+        {/* Stepped algo signal — digital ascending pattern with bullish arrow tip */}
+        <path d="M3 19 H7 V15 H11 V11 H15 V7 H19.5" />
+        {/* Arrow head at top-right (breakout) */}
+        <path d="M16.5 4 L19.5 7 L16.5 10" />
+        {/* Origin node (algo entry signal) */}
+        <circle cx="3" cy="19" r="1.4" fill="currentColor" stroke="none" />
       </svg>
     </div>
   );
