@@ -113,6 +113,8 @@ export const businessSettingsTable = pgTable("business_settings", {
   pricesIncludeTax: boolean("prices_include_tax").notNull().default(true),
   invoicePrefix: text("invoice_prefix").notNull().default("INV"),
   invoiceFooter: text("invoice_footer"),
+  logoUrl: text("logo_url"),
+  faviconUrl: text("favicon_url"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 export type BusinessSettings = typeof businessSettingsTable.$inferSelect;

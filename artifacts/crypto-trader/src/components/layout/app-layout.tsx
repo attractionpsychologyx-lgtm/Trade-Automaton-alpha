@@ -4,7 +4,8 @@ import { useAuth } from "@/lib/auth-context";
 import { Redirect } from "wouter";
 import { useTradeNotifications } from "@/hooks/use-trade-notifications";
 import { RiskBar } from "./risk-bar";
-import { Activity, Menu } from "lucide-react";
+import { Menu } from "lucide-react";
+import { LogoMark } from "@/components/brand/logo";
 import { NotificationBell } from "./notification-bell";
 import { FloatingSupport } from "@/components/floating-support";
 
@@ -43,9 +44,7 @@ export function AppLayout({ children }: AppLayoutProps) {
           <Menu className="w-5 h-5" />
         </button>
         <div className="flex items-center gap-2">
-          <div className="w-6 h-6 bg-primary rounded flex items-center justify-center">
-            <Activity className="w-3.5 h-3.5 text-primary-foreground" />
-          </div>
+          <LogoMark size="sm" className="!w-6 !h-6" />
           <span className="text-sm font-bold text-foreground tracking-tight font-mono">ALPHARAPID</span>
         </div>
         <NotificationBell />

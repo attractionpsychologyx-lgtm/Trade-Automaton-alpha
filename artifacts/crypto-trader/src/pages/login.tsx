@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useLoginUser } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Activity } from "lucide-react";
+import { LogoMark } from "@/components/brand/logo";
 import { useAuth } from "@/lib/auth-context";
 import { Redirect } from "wouter";
 
@@ -42,9 +42,7 @@ export default function LoginPage() {
     <div className="min-h-screen bg-background flex items-center justify-center p-4">
       <div className="w-full max-w-sm">
         <div className="flex items-center gap-2.5 mb-8 justify-center">
-          <div className="w-8 h-8 bg-primary rounded flex items-center justify-center">
-            <Activity className="w-4.5 h-4.5 text-primary-foreground" />
-          </div>
+          <LogoMark size="md" />
           <span className="text-base font-bold text-foreground font-mono tracking-tight">ALPHARAPID</span>
         </div>
 

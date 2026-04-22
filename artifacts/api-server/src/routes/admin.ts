@@ -513,6 +513,7 @@ router.patch("/admin/business-settings", requireAdmin, async (req, res): Promise
     "gstin", "panNumber", "hsnCode", "placeOfSupply",
     "gstEnabled", "gstRate", "pricesIncludeTax",
     "invoicePrefix", "invoiceFooter",
+    "logoUrl", "faviconUrl",
   ] as const;
 
   const body = (req.body ?? {}) as Record<string, unknown>;

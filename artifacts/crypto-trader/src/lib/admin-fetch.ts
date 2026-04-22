@@ -367,5 +367,7 @@ export interface BusinessSettings {
   pricesIncludeTax: boolean;
   invoicePrefix: string;
   invoiceFooter: string | null;
+  logoUrl: string | null;
+  faviconUrl: string | null;
   updatedAt: string;
 }

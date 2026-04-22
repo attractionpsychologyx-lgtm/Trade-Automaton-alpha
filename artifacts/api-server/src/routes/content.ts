@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { and, asc, desc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import {
   db, blogPostsTable, testimonialsTable, faqsTable,
-  tradesTable, strategiesTable,
+  tradesTable, strategiesTable, businessSettingsTable,
 } from "@workspace/db";
 import { requireAdmin } from "../middlewares/auth";
 
@@ -17,6 +17,22 @@ import { requireAdmin } from "../middlewares/auth";
 const router: IRouter = Router();
 
 // ───────────────────────────── PUBLIC ──────────────────────────────
+
+// Lightweight branding endpoint — used by the frontend LogoMark to fetch
+// the admin-uploaded logo (if any) and the business name. Cached client-side.
+router.get("/public/branding", async (_req, res): Promise<void> => {
+  let [row] = await db
+    .select({
+      businessName: businessSettingsTable.businessName,
+      logoUrl: businessSettingsTable.logoUrl,
+      faviconUrl: businessSettingsTable.faviconUrl,
+    })
+    .from(businessSettingsTable)
+    .limit(1);
+  if (!row) row = { businessName: "ALPHARAPID", logoUrl: null, faviconUrl: null };
+  res.set("Cache-Control", "public, max-age=60");
+  res.json(row);
+});
 
 router.get("/public/blog", async (_req, res): Promise<void> => {
   const rows = await db

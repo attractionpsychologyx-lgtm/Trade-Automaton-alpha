@@ -1,8 +1,22 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { adminApi, type BusinessSettings } from "@/lib/admin-fetch";
-import { Receipt, Save, CheckCircle2, XCircle, Loader2, Info } from "lucide-react";
+import { LogoMark } from "@/components/brand/logo";
+import { Receipt, Save, CheckCircle2, XCircle, Loader2, Info, Upload, Image as ImageIcon, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+
+const MAX_LOGO_BYTES = 256 * 1024; // 256 KB cap (stored as data URL)
+const ALLOWED_TYPES = ["image/png", "image/svg+xml", "image/jpeg", "image/webp"];
+
+async function fileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+}
 
 const INDIAN_STATES = [
   "Andhra Pradesh","Arunachal Pradesh","Assam","Bihar","Chhattisgarh","Goa",
@@ -45,6 +59,12 @@ export default function AdminBusinessSettingsPage() {
   const [pricesIncludeTax, setPricesIncludeTax] = useState(true);
   const [invoicePrefix, setInvoicePrefix] = useState("INV");
   const [invoiceFooter, setInvoiceFooter] = useState("");
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [faviconUrl, setFaviconUrl] = useState<string | null>(null);
+  const [logoError, setLogoError] = useState("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const faviconInputRef = useRef<HTMLInputElement>(null);
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     (async () => {
@@ -64,6 +84,8 @@ export default function AdminBusinessSettingsPage() {
         setPricesIncludeTax(!!s.pricesIncludeTax);
         setInvoicePrefix(s.invoicePrefix ?? "INV");
         setInvoiceFooter(s.invoiceFooter ?? "");
+        setLogoUrl(s.logoUrl ?? null);
+        setFaviconUrl(s.faviconUrl ?? null);
       } catch (e) {
         setError(e instanceof Error ? e.message : "Failed to load settings");
       } finally {
@@ -81,9 +103,12 @@ export default function AdminBusinessSettingsPage() {
         gstin, panNumber, hsnCode, placeOfSupply,
         gstEnabled, gstRate, pricesIncludeTax,
         invoicePrefix, invoiceFooter,
+        logoUrl, faviconUrl,
       });
       setSettings(updated);
       setSavedAt(new Date());
+      // Refresh the public branding cache so header/footer pick up the new logo immediately
+      queryClient.invalidateQueries({ queryKey: ["public", "branding"] });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to save");
     } finally {
@@ -124,6 +149,117 @@ export default function AdminBusinessSettingsPage() {
             <CheckCircle2 className="w-4 h-4" /> Saved · {savedAt.toLocaleTimeString()}
           </div>
         )}
+
+        {/* ── Brand & Logo ───────────────────────────────────────────── */}
+        <section className="mb-6 p-5 rounded-lg border border-border bg-card space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+              <ImageIcon className="w-4 h-4 text-primary" /> Brand & Logo
+            </h2>
+            <span className="text-[11px] text-muted-foreground">PNG / SVG / JPG · up to 256 KB</span>
+          </div>
+
+          {logoError && (
+            <div className="p-2.5 rounded border border-destructive/30 bg-destructive/10 text-xs text-destructive flex items-center gap-2">
+              <XCircle className="w-3.5 h-3.5" /> {logoError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* MAIN LOGO */}
+            <div className="p-4 rounded border border-border bg-background/40 space-y-3">
+              <p className="text-xs font-medium text-foreground">Header / Footer Logo</p>
+              <div className="flex items-center gap-3">
+                <div className="flex flex-col items-center gap-1 p-3 rounded bg-background border border-border">
+                  {logoUrl ? (
+                    <img src={logoUrl} alt="Logo preview" className="w-14 h-14 object-contain" />
+                  ) : (
+                    <LogoMark size="xl" />
+                  )}
+                  <span className="text-[10px] text-muted-foreground">Preview</span>
+                </div>
+                <div className="flex-1 space-y-2">
+                  <input ref={fileInputRef} type="file" accept={ALLOWED_TYPES.join(",")} className="hidden"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      setLogoError("");
+                      if (!ALLOWED_TYPES.includes(f.type)) { setLogoError("Use PNG, SVG, JPG or WebP."); return; }
+                      if (f.size > MAX_LOGO_BYTES) { setLogoError(`File too large (${Math.round(f.size/1024)} KB). Max 256 KB.`); return; }
+                      try { setLogoUrl(await fileToDataUrl(f)); } catch { setLogoError("Could not read file."); }
+                      e.target.value = "";
+                    }}
+                  />
+                  <button onClick={() => fileInputRef.current?.click()}
+                    className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded bg-primary/10 hover:bg-primary/20 text-primary text-xs font-medium border border-primary/30">
+                    <Upload className="w-3.5 h-3.5" /> Upload Image
+                  </button>
+                  <input type="url" placeholder="…or paste image URL"
+                    value={logoUrl && !logoUrl.startsWith("data:") ? logoUrl : ""}
+                    onChange={e => setLogoUrl(e.target.value || null)}
+                    className="w-full bg-background border border-border rounded px-2.5 py-1.5 text-xs" />
+                  {logoUrl && (
+                    <button onClick={() => setLogoUrl(null)}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-2 py-1.5 text-[11px] text-muted-foreground hover:text-destructive">
+                      <Trash2 className="w-3 h-3" /> Reset to default mark
+                    </button>
+                  )}
+                </div>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Auto-fits to the navigation, footer, and email logos. Square images work best (1:1).
+              </p>
+            </div>
+
+            {/* FAVICON */}
+            <div className="p-4 rounded border border-border bg-background/40 space-y-3">
+              <p className="text-xs font-medium text-foreground">Browser Tab Favicon</p>
+              <div className="flex items-center gap-3">
+                <div className="flex flex-col items-center gap-1 p-3 rounded bg-background border border-border">
+                  {faviconUrl ? (
+                    <img src={faviconUrl} alt="Favicon preview" className="w-10 h-10 object-contain" />
+                  ) : (
+                    <div className="w-10 h-10 rounded bg-primary/80" />
+                  )}
+                  <span className="text-[10px] text-muted-foreground">Preview</span>
+                </div>
+                <div className="flex-1 space-y-2">
+                  <input ref={faviconInputRef} type="file" accept="image/png,image/svg+xml,image/x-icon" className="hidden"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      setLogoError("");
+                      if (f.size > MAX_LOGO_BYTES) { setLogoError(`Favicon too large. Max 256 KB.`); return; }
+                      try { setFaviconUrl(await fileToDataUrl(f)); } catch { setLogoError("Could not read file."); }
+                      e.target.value = "";
+                    }}
+                  />
+                  <button onClick={() => faviconInputRef.current?.click()}
+                    className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded bg-primary/10 hover:bg-primary/20 text-primary text-xs font-medium border border-primary/30">
+                    <Upload className="w-3.5 h-3.5" /> Upload Favicon
+                  </button>
+                  {faviconUrl && (
+                    <button onClick={() => setFaviconUrl(null)}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-2 py-1.5 text-[11px] text-muted-foreground hover:text-destructive">
+                      <Trash2 className="w-3 h-3" /> Reset to default
+                    </button>
+                  )}
+                </div>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Recommended: 64×64 PNG or SVG. Shows in the browser tab and bookmarks.
+              </p>
+            </div>
+          </div>
+
+          <div className="p-3 rounded border border-border bg-background/50 flex gap-2 text-xs text-muted-foreground">
+            <Info className="w-3.5 h-3.5 mt-0.5 shrink-0 text-primary" />
+            <p>
+              Click <b>Save Settings</b> below to apply. Changes appear sitewide within 60 seconds (header, footer,
+              tab icon). The logo auto-scales to every size — no need to upload multiple versions.
+            </p>
+          </div>
+        </section>
 
         <section className="mb-6 p-5 rounded-lg border border-border bg-card space-y-4">
           <h2 className="text-sm font-semibold text-foreground">Business Identity</h2>
