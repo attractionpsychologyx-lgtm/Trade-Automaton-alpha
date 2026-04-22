@@ -21,7 +21,7 @@ module.exports = {
       listen_timeout: 8000,
       env: {
         NODE_ENV: "production",
-        PORT: "8080",
+        PORT: "3000",
       },
       // Load the project root .env automatically
       env_file: path.resolve(__dirname, "../.env"),

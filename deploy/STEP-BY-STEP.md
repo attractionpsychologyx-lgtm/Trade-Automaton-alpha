@@ -75,7 +75,7 @@ Fill in:
 - `RESEND_API_KEY` — get from your Resend account (https://resend.com)
 - `PUBLIC_URL` — `https://alpharapid.com`
 - `BASE_PATH` — keep as `/` (only change if you serve the app under a sub-path like `/app/`)
-- `PORT` — keep as `8080` (must match the upstream port in `nginx-alpharapid.conf`)
+- `PORT` — keep as `3000` (must match the upstream port in `nginx-alpharapid.conf`)
 
 Save with `Ctrl+O`, `Enter`, `Ctrl+X`.
 
@@ -92,7 +92,7 @@ This installs all dependencies, builds the API, builds the React frontend, runs 
 
 Verify the API is up:
 ```bash
-curl http://localhost:8080/api/plans
+curl http://localhost:3000/api/plans
 ```
 
 Should return JSON.

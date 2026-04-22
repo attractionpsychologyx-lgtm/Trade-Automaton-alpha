@@ -22,7 +22,7 @@ pnpm workspace monorepo using TypeScript. Production-grade crypto trading SaaS p
 ## Project: CryptoTrader Platform
 
 ### Artifacts
-- **api-server** (`/api/*`) — Express REST API, port 8080
+- **api-server** (`/api/*`) — Express REST API, port 3000
 - **crypto-trader** (`/`) — React frontend (Vite), dark theme with cyan accent
 
 ### Key Features

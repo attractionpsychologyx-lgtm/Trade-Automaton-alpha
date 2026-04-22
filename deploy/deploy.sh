@@ -22,7 +22,7 @@ set -a; . "${PROJECT_ROOT}/.env"; set +a
 # Sanity-check the env vars the build/migrate steps actually need.
 : "${DATABASE_URL:?DATABASE_URL must be set in .env}"
 : "${BASE_PATH:?BASE_PATH must be set in .env (use '/' for a root-domain deploy)}"
-: "${PORT:?PORT must be set in .env (e.g. 8080)}"
+: "${PORT:?PORT must be set in .env (e.g. 3000)}"
 : "${SESSION_SECRET:?SESSION_SECRET must be set in .env}"
 
 echo "==> Pulling latest code..."

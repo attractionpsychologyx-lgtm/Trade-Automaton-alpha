@@ -37,7 +37,7 @@ Detailed step-by-step in `STEP-BY-STEP.md`.
 | `https://alpharapid.com/` | Marketing landing page (React) |
 | `https://alpharapid.com/login`, `/dashboard`, `/billing`, etc. | User app (React, same SPA) |
 | `https://alpharapid.com/admin` | Admin panel (React, same SPA) |
-| `https://alpharapid.com/api/*` | Node.js API (proxied to localhost:8080) |
+| `https://alpharapid.com/api/*` | Node.js API (proxied to localhost:3000) |
 | `https://alpharapid.com/api/webhooks/*` | Payment gateway webhooks |
 | `https://alpharapid.com/api/webhook/tradingview` | TradingView signal webhook |
 

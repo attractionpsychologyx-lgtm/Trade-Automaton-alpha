@@ -13,7 +13,7 @@ Production-grade SaaS platform for automated crypto trading. Users register, con
 ```
 .
 ├── artifacts/
-│   ├── api-server/        # Express REST API (port 8080)
+│   ├── api-server/        # Express REST API (port 3000)
 │   └── crypto-trader/     # React frontend (Vite SPA)
 ├── lib/
 │   ├── api-spec/          # OpenAPI contract
@@ -53,7 +53,7 @@ pnpm run db:push
 pnpm run dev
 ```
 
-The API listens on `http://localhost:8080` and Vite proxies frontend requests to it automatically.
+The API listens on `http://localhost:3000` and Vite proxies frontend requests to it automatically.
 
 ### Useful scripts
 
@@ -91,7 +91,7 @@ Note the connection string — you'll need it as `DATABASE_URL`.
 
 1. Coolify → **New Resource** → **Application** → **GitHub** → select your repo.
 2. **Build pack**: Dockerfile (Coolify will detect the `Dockerfile` automatically).
-3. **Port**: `8080` (or whatever you set `PORT` to).
+3. **Port**: `3000` (or whatever you set `PORT` to).
 4. **Domains**: add your domain (e.g. `alpharapid.com`).
 
 ### 4. Set environment variables in Coolify
@@ -101,7 +101,7 @@ In your Coolify application → **Environment Variables**, add:
 | Variable | Example value | Notes |
 |---|---|---|
 | `NODE_ENV` | `production` | |
-| `PORT` | `8080` | Must match the exposed port |
+| `PORT` | `3000` | Must match the exposed port |
 | `DATABASE_URL` | `postgresql://user:pass@host:5432/db` | From the Coolify DB you created |
 | `SESSION_SECRET` | `<64-char random hex>` | `openssl rand -hex 32` |
 | `RESEND_API_KEY` | `re_xxxxxxxxxxxx` | From resend.com |
@@ -173,7 +173,7 @@ Copy `.env.example` → `.env` and set:
 | Variable | Required | Description |
 |---|---|---|
 | `NODE_ENV` | yes | `development` or `production` |
-| `PORT` | yes | API port — default `8080` |
+| `PORT` | yes | API port — default `3000` |
 | `PUBLIC_URL` | yes (prod) | Public site URL, no trailing slash — used in email links & invoices |
 | `DATABASE_URL` | yes | `postgresql://user:pass@host:5432/dbname` |
 | `SESSION_SECRET` | yes | 32+ char random hex — also the AES-256 key for exchange API credentials. **Never change after first user.** |

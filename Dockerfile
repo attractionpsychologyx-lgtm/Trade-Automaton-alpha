@@ -6,7 +6,7 @@
 # handling all /api/* routes.
 #
 # Build:  docker build -t alpharapid .
-# Run:    docker run -p 8080:8080 --env-file .env alpharapid
+# Run:    docker run -p 3000:3000 --env-file .env alpharapid
 # ============================================================================
 
 # Use Debian-slim (glibc) — matches the Replit build environment so the
@@ -75,9 +75,9 @@ COPY --from=base /app/lib/db/ ./lib/db/
 
 # Make PORT configurable at runtime (Coolify / Docker will inject this)
 ENV NODE_ENV=production
-ENV PORT=8080
+ENV PORT=3000
 
-EXPOSE 8080
+EXPOSE 3000
 
 # Run the API server (which also serves the frontend in production)
 CMD ["node", "--enable-source-maps", "artifacts/api-server/dist/index.mjs"]
