@@ -61,11 +61,17 @@ FROM node:20-slim AS production
 
 WORKDIR /app
 
+# drizzle-kit is needed for the `db:push` migration command run after deploy.
+# Install it globally so it's always available in the container terminal.
+RUN npm install -g drizzle-kit
+
 # Copy only what the runtime needs
 COPY --from=base /app/artifacts/api-server/dist/ ./artifacts/api-server/dist/
 COPY --from=base /app/node_modules/ ./node_modules/
 COPY --from=base /app/artifacts/api-server/node_modules/ ./artifacts/api-server/node_modules/
 COPY --from=base /app/lib/ ./lib/
+# Copy drizzle config + schema source so `drizzle-kit push` can read them
+COPY --from=base /app/lib/db/ ./lib/db/
 
 # Make PORT configurable at runtime (Coolify / Docker will inject this)
 ENV NODE_ENV=production
