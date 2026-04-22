@@ -102,6 +102,17 @@ export default function CheckoutPage() {
 
   const plan = plans.find(p => p.id === planId) || null;
 
+  const { data: branding } = useQuery<{ gstEnabled: boolean; gstRate: string }>({
+    queryKey: ["public-branding-tax"],
+    queryFn: async () => {
+      const res = await fetch("/api/public/branding");
+      if (!res.ok) throw new Error("Failed to load branding");
+      return res.json();
+    },
+    staleTime: 60_000,
+  });
+  const gstEnabled = !!branding?.gstEnabled;
+
   const { data: enabledGateways = [], isLoading: gwLoading } = useQuery<EnabledGateway[]>({
     queryKey: ["enabled-gateways"],
     queryFn: async () => {
@@ -581,16 +592,18 @@ export default function CheckoutPage() {
                     </span>
                   </div>
                 )}
-                {isExport ? (
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-muted-foreground">GST</span>
-                    <span className="text-muted-foreground">Not applicable (export)</span>
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-muted-foreground">GST</span>
-                    <span className="text-muted-foreground">Included where applicable</span>
-                  </div>
+                {gstEnabled && (
+                  isExport ? (
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-muted-foreground">GST</span>
+                      <span className="text-muted-foreground">Not applicable (export)</span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-muted-foreground">GST</span>
+                      <span className="text-muted-foreground">Included where applicable</span>
+                    </div>
+                  )
                 )}
               </div>
 

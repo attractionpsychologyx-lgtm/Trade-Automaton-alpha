@@ -26,10 +26,12 @@ router.get("/public/branding", async (_req, res): Promise<void> => {
       businessName: businessSettingsTable.businessName,
       logoUrl: businessSettingsTable.logoUrl,
       faviconUrl: businessSettingsTable.faviconUrl,
+      gstEnabled: businessSettingsTable.gstEnabled,
+      gstRate: businessSettingsTable.gstRate,
     })
     .from(businessSettingsTable)
     .limit(1);
-  if (!row) row = { businessName: "ALPHARAPID", logoUrl: null, faviconUrl: null };
+  if (!row) row = { businessName: "ALPHARAPID", logoUrl: null, faviconUrl: null, gstEnabled: false, gstRate: "18" };
   res.set("Cache-Control", "public, max-age=60");
   res.json(row);
 });
