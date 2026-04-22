@@ -364,25 +364,32 @@ router.patch("/admin/billing/:id/approve", requireAdmin, async (req, res): Promi
     return;
   }
 
-  await db.update(paymentsTable).set({
-    status: "approved",
-    adminNote: adminNote || null,
-  }).where(eq(paymentsTable.id, id));
+  // Persist admin note first (activatePayment overwrites adminNote with its
+  // own auto-approval string, but admins may have written context they want
+  // preserved on the record). We store the admin note in proofNotes so it
+  // survives the centralized approval flow.
+  if (adminNote) {
+    await db.update(paymentsTable)
+      .set({ proofNotes: adminNote })
+      .where(eq(paymentsTable.id, id));
+  }
 
-  const expiresAt = new Date();
-  expiresAt.setDate(expiresAt.getDate() + payment.subscriptionDays);
+  // Route through the centralized activation pipeline so admin-approved
+  // payments get the same treatment as gateway webhooks: tax breakdown
+  // computed + persisted, user flipped to subscribed, coupon usage bumped,
+  // and the tax invoice email sent. Previously the admin path bypassed all
+  // of these and silently shipped no invoice.
+  const result = await activatePayment(payment.invoiceNumber);
+  if (!result.activated) {
+    res.status(409).json({ error: result.reason || "Activation failed" });
+    return;
+  }
 
-  await db.update(usersTable).set({
-    isSubscribed: true,
-    subscriptionPlan: payment.planName.toLowerCase(),
-    subscriptionActivatedAt: new Date(),
-    subscriptionExpiresAt: expiresAt,
-  }).where(eq(usersTable.id, payment.userId));
-
-  if (payment.couponCode) {
-    await db.update(couponsTable)
-      .set({ usedCount: sql`${couponsTable.usedCount} + 1` })
-      .where(eq(couponsTable.code, payment.couponCode));
+  // Overwrite the auto-approval adminNote with the admin's note if provided.
+  if (adminNote) {
+    await db.update(paymentsTable)
+      .set({ adminNote })
+      .where(eq(paymentsTable.id, id));
   }
 
   res.json({ success: true });

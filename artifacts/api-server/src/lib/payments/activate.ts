@@ -27,14 +27,27 @@ export async function activatePayment(invoiceNumber: string, providerRef?: strin
     const [user] = await db.select().from(usersTable).where(eq(usersTable.id, pending.userId));
     if (business?.gstEnabled) {
       const paid = Number(pending.amount);
-      if (Number.isFinite(paid) && paid > 0) {
+      const rate = Number(business.gstRate ?? 18);
+      if (Number.isFinite(paid) && paid > 0 && Number.isFinite(rate) && rate >= 0 && rate <= 100) {
+        // IMPORTANT: payment.amount is what the user actually paid (the
+        // checkout flows do NOT add tax on top in exclusive-price mode).
+        // We therefore must always treat the paid amount as tax-inclusive
+        // when reverse-computing the breakdown for the invoice — otherwise
+        // invoice "Total" would exceed what was charged, undercollecting
+        // tax and producing a non-compliant document.
         tax = computeTaxBreakdown({
           paidAmount: paid,
-          gstRate: Number(business.gstRate ?? 18),
-          pricesIncludeTax: business.pricesIncludeTax,
+          gstRate: rate,
+          pricesIncludeTax: true,
           businessState: business.placeOfSupply,
           userState: user?.userState ?? null,
         });
+        // Sanity check: if the result has any non-finite component, drop
+        // the breakdown rather than persist NaN into a NUMERIC column.
+        if (!Number.isFinite(tax.taxAmount) || !Number.isFinite(tax.baseAmount) || !Number.isFinite(tax.totalAmount)) {
+          logger.warn({ invoice: invoiceNumber, tax }, "Tax breakdown produced non-finite values — dropping");
+          tax = null;
+        }
       }
     }
   } catch (err) {

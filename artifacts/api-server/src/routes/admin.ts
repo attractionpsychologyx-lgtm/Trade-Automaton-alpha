@@ -521,10 +521,31 @@ router.patch("/admin/business-settings", requireAdmin, async (req, res): Promise
   for (const k of allowedKeys) {
     if (k in body) patch[k] = body[k];
   }
-  // Coerce numeric / boolean shapes that arrive as strings from forms.
-  if ("gstRate" in patch) patch.gstRate = String(patch.gstRate ?? "0");
-  if ("gstEnabled" in patch) patch.gstEnabled = !!patch.gstEnabled;
-  if ("pricesIncludeTax" in patch) patch.pricesIncludeTax = !!patch.pricesIncludeTax;
+  // Strict parsing for boolean-ish values: accept real booleans plus the
+  // common string forms that arrive from HTML forms / JSON-stringified state.
+  // Plain `!!value` would convert "false" → true and silently corrupt the
+  // tax mode, so we explicitly handle string forms.
+  const toBool = (v: unknown): boolean => {
+    if (typeof v === "boolean") return v;
+    if (typeof v === "string") return v.toLowerCase() === "true" || v === "1";
+    if (typeof v === "number") return v !== 0;
+    return false;
+  };
+  if ("gstEnabled" in patch) patch.gstEnabled = toBool(patch.gstEnabled);
+  if ("pricesIncludeTax" in patch) patch.pricesIncludeTax = toBool(patch.pricesIncludeTax);
+
+  // Strict numeric validation for the GST rate. Anything non-finite or
+  // outside [0, 100] gets rejected — otherwise NaN can propagate into
+  // payment activation and break invoice generation with a NUMERIC cast
+  // error, blocking the whole subscription approval.
+  if ("gstRate" in patch) {
+    const n = Number(patch.gstRate);
+    if (!Number.isFinite(n) || n < 0 || n > 100) {
+      res.status(400).json({ error: "gstRate must be a number between 0 and 100" });
+      return;
+    }
+    patch.gstRate = n.toFixed(2);
+  }
 
   let [row] = await db.select().from(businessSettingsTable).limit(1);
   if (!row) {
