@@ -1,6 +1,6 @@
 # ALPHARAPID
 
-Production-grade SaaS platform for automated crypto trading. Multi-exchange algorithmic trading using proprietary in-house algorithms. Users register, connect API keys for major exchanges (up to 3 accounts), subscribe each account to a strategy, and let ALPHARAPID's algos trade automatically.
+Production-grade SaaS platform for automated crypto trading. Users register, connect exchange API keys (Delta Exchange India/Global, Binance USD-M Futures), subscribe to algorithmic strategies, and let ALPHARAPID execute trades automatically via TradingView webhooks.
 
 - **Backend**: Node.js 20+, Express 5, PostgreSQL, Drizzle ORM, AES-256-GCM key encryption, session auth (bcrypt), Pino logging.
 - **Frontend**: React 18 + Vite, TanStack Query, Wouter, Tailwind CSS, Recharts.
@@ -21,9 +21,8 @@ Production-grade SaaS platform for automated crypto trading. Multi-exchange algo
 │   ├── api-client-react/  # Generated React Query client
 │   └── db/                # Drizzle schema + migrations
 ├── deploy/                # VPS deployment kit (PM2, Nginx, setup scripts)
-├── scripts/
+├── Dockerfile             # Single-container build (for Coolify / Docker)
 ├── .env.example           # Copy to .env and fill in
-├── package.json
 └── README.md
 ```
 
@@ -45,16 +44,16 @@ pnpm install
 
 # 2. Configure environment
 cp .env.example .env
-# edit .env — set DATABASE_URL, SESSION_SECRET, RESEND_API_KEY
+# Edit .env — set DATABASE_URL, SESSION_SECRET, RESEND_API_KEY, PUBLIC_URL
 
 # 3. Push the schema to your database
 pnpm run db:push
 
-# 4. Run both API + frontend in dev mode
+# 4. Run API + frontend together (dev mode)
 pnpm run dev
 ```
 
-The API listens on `http://localhost:8080` and the frontend on the port printed by Vite (usually 5173). Open the frontend URL in your browser.
+The API listens on `http://localhost:8080` and Vite proxies frontend requests to it automatically.
 
 ### Useful scripts
 
@@ -64,59 +63,106 @@ The API listens on `http://localhost:8080` and the frontend on the port printed 
 | `pnpm run dev:api` | API only |
 | `pnpm run dev:web` | Frontend only |
 | `pnpm run build` | Type-check libs + build all packages |
-| `pnpm run start` | Start the **production** API server (after `build`) |
+| `pnpm run start` | Start the production API server (after `build`) |
 | `pnpm run db:push` | Sync Drizzle schema to the database |
 | `pnpm run db:push:force` | Force-push schema (use with care) |
 | `pnpm run typecheck` | Type-check the whole monorepo |
 
 ---
 
-## Production build
+## Deploying with Coolify (recommended)
+
+Coolify can deploy directly from your GitHub repository using the included `Dockerfile`.
+
+### 1. Push code to GitHub
 
 ```bash
-pnpm install --frozen-lockfile
-pnpm run db:push
-pnpm run build
-pnpm run start         # serves the API on $PORT (default 8080)
+git add -A
+git commit -m "Initial deploy"
+git push origin main
 ```
 
-The frontend build is emitted to `artifacts/crypto-trader/dist/` — serve it with any static file server (Nginx in the supplied deploy kit).
+### 2. Create a PostgreSQL database in Coolify
+
+In Coolify → **Databases** → **New Database** → **PostgreSQL**.  
+Note the connection string — you'll need it as `DATABASE_URL`.
+
+### 3. Create the application in Coolify
+
+1. Coolify → **New Resource** → **Application** → **GitHub** → select your repo.
+2. **Build pack**: Dockerfile (Coolify will detect the `Dockerfile` automatically).
+3. **Port**: `8080` (or whatever you set `PORT` to).
+4. **Domains**: add your domain (e.g. `alpharapid.com`).
+
+### 4. Set environment variables in Coolify
+
+In your Coolify application → **Environment Variables**, add:
+
+| Variable | Example value | Notes |
+|---|---|---|
+| `NODE_ENV` | `production` | |
+| `PORT` | `8080` | Must match the exposed port |
+| `DATABASE_URL` | `postgresql://user:pass@host:5432/db` | From the Coolify DB you created |
+| `SESSION_SECRET` | `<64-char random hex>` | `openssl rand -hex 32` |
+| `RESEND_API_KEY` | `re_xxxxxxxxxxxx` | From resend.com |
+| `PUBLIC_URL` | `https://alpharapid.com` | No trailing slash |
+| `LOG_LEVEL` | `info` | Optional |
+| `ADMIN_EMAIL` | `you@example.com` | Optional — grants admin on first login |
+
+> **Important:** Do not change `SESSION_SECRET` after users have saved API keys — their exchange credentials are encrypted with this value.
+
+### 5. Run the database migration
+
+After the first deploy, open the Coolify **Terminal** for your app and run:
+
+```bash
+pnpm run db:push
+```
+
+Or run it as a **Post-deploy command** in Coolify settings.
+
+### 6. Deploy
+
+Click **Deploy** in Coolify. The build process:
+1. Installs all pnpm workspace dependencies
+2. Builds the React frontend
+3. Builds the Express API server (TypeScript → bundled ESM)
+4. Copies the frontend build into the API server's `dist/public/` directory
+5. Runs `node --enable-source-maps artifacts/api-server/dist/index.mjs`
+
+In production, Express serves the React app for all non-API routes and handles `/api/*` itself — no separate Nginx needed.
 
 ---
 
-## VPS deployment (Ubuntu 22.04 / 24.04)
+## VPS deployment (Ubuntu 22.04 / 24.04 — alternative)
 
-A complete, single-domain VPS deployment kit lives in **`deploy/`**:
+A complete VPS deployment kit lives in **`deploy/`** using Nginx + PM2:
 
 | File | Purpose |
 |---|---|
-| `deploy/setup-vps.sh` | One-shot installer: Node 20, PostgreSQL 15, Nginx, PM2, Certbot, UFW, Fail2ban |
-| `deploy/deploy.sh` | Pulls latest code, installs, builds, migrates, restarts PM2, reloads Nginx |
+| `deploy/setup-vps.sh` | One-shot installer: Node 20, PostgreSQL 15, Nginx, PM2, Certbot, UFW |
+| `deploy/deploy.sh` | Pull latest code, install, build, migrate, restart PM2, reload Nginx |
 | `deploy/ecosystem.config.cjs` | PM2 process file for the API server |
-| `deploy/nginx-alpharapid.conf` | Nginx config — `/api/*` → Node, everything else → React build |
-| `deploy/backup-db.sh` | Daily Postgres backup (use with cron) |
-| `deploy/STEP-BY-STEP.md` | Full walkthrough from blank VPS to a live HTTPS site |
+| `deploy/nginx-alpharapid.conf` | Routes `/api/*` to Node, static files for everything else |
+| `deploy/backup-db.sh` | Daily Postgres backup (add to cron) |
+| `deploy/STEP-BY-STEP.md` | Full walkthrough from blank VPS to live HTTPS |
 
-### Quick deploy
+### Quick VPS deploy
 
 ```bash
-# On a fresh Ubuntu VPS, as root:
-ssh root@your-vps-ip
+# On a fresh Ubuntu VPS:
 bash deploy/setup-vps.sh
 
-# Clone the repo into /var/www/alpharapid, then:
-cd /var/www/alpharapid
-cp .env.example .env && nano .env       # fill in real values
-bash deploy/deploy.sh                   # build + migrate + start
+# Clone repo into /var/www/alpharapid, then:
+cp .env.example .env && nano .env
+bash deploy/deploy.sh
 
-# Enable Nginx site + SSL:
+# Enable Nginx + SSL:
 sudo cp deploy/nginx-alpharapid.conf /etc/nginx/sites-available/alpharapid
 sudo ln -sf /etc/nginx/sites-available/alpharapid /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
 sudo certbot --nginx -d alpharapid.com -d www.alpharapid.com
 ```
-
-See **[deploy/STEP-BY-STEP.md](deploy/STEP-BY-STEP.md)** for the full guide.
 
 ---
 
@@ -127,25 +173,29 @@ Copy `.env.example` → `.env` and set:
 | Variable | Required | Description |
 |---|---|---|
 | `NODE_ENV` | yes | `development` or `production` |
-| `PORT` | yes | API port (default `8080`) |
+| `PORT` | yes | API port — default `8080` |
+| `PUBLIC_URL` | yes (prod) | Public site URL, no trailing slash — used in email links & invoices |
 | `DATABASE_URL` | yes | `postgresql://user:pass@host:5432/dbname` |
-| `SESSION_SECRET` | yes | 32+ char random hex — also used as the AES-256 key for encrypted exchange credentials. **Do not change after users have saved API keys.** Generate with `openssl rand -hex 32`. |
-| `RESEND_API_KEY` | yes | API key for transactional email (resend.com) |
-| `WEBHOOK_SECRET` | optional | Secret for `/api/webhook/tradingview`. Falls back to `SESSION_SECRET` if unset. |
-| `ADMIN_EMAIL` | optional | Bootstrap email granted admin role on first login |
-| `PUBLIC_URL` | prod | Public site URL (no trailing slash), used in email links |
-| `LOG_LEVEL` | optional | Pino log level — `info`, `debug`, `warn`, `error` |
+| `SESSION_SECRET` | yes | 32+ char random hex — also the AES-256 key for exchange API credentials. **Never change after first user.** |
+| `RESEND_API_KEY` | yes | Transactional email via resend.com |
+| `WEBHOOK_SECRET` | optional | Shared secret for `/api/webhook/tradingview`. Defaults to per-strategy URL secrets. |
+| `ADMIN_EMAIL` | optional | Email granted admin role on first login |
+| `LOG_LEVEL` | optional | `info`, `debug`, `warn`, `error` |
 
-Payment-gateway keys (NOWPayments, Stripe, PayPal, Razorpay) are **stored in the database** and managed from the in-app admin panel — not here.
+> Payment-gateway keys (Razorpay, NOWPayments, Stripe, PayPal) are stored in the **database** and configured from the in-app admin panel — not in environment variables.
 
 ---
 
-## Tech support
+## Architecture notes
 
-- API contract: `lib/api-spec/openapi.yaml`
+- All `/api/*` requests → Express router
+- Everything else (in production) → React SPA (`index.html`)
+- Exchange API keys are encrypted with AES-256-GCM; the encryption key is derived from `SESSION_SECRET`
+- TradingView webhooks: `https://yourdomain.com/api/webhook/tradingview/:strategySlug`
 - DB schema: `lib/db/src/schema/`
-- Webhook URL: `https://<your-domain>/api/webhook/tradingview` with header `x-webhook-secret: <SESSION_SECRET>`
-- Logs in production: `pm2 logs alpharapid-api`
+- API contract: `lib/api-spec/openapi.yaml`
+
+---
 
 ## License
 

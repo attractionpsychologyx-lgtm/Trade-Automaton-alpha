@@ -3,6 +3,8 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
 import session from "express-session";
+import path from "path";
+import { fileURLToPath } from "url";
 import router from "./routes";
 import { logger } from "./lib/logger";
 
@@ -11,6 +13,8 @@ declare module "express-session" {
     userId: number;
   }
 }
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const app: Express = express();
 
@@ -70,5 +74,16 @@ app.use(
 );
 
 app.use("/api", router);
+
+// In production, serve the built React frontend from the same process.
+// The Dockerfile copies artifacts/crypto-trader/dist → dist/public inside
+// the api-server's working directory so everything ships in one container.
+if (process.env.NODE_ENV === "production") {
+  const staticDir = path.resolve(__dirname, "public");
+  app.use(express.static(staticDir));
+  app.get("*", (_req, res) => {
+    res.sendFile(path.join(staticDir, "index.html"));
+  });
+}
 
 export default app;

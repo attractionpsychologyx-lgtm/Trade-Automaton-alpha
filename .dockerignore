@@ -1,0 +1,28 @@
+# Dependencies (rebuilt inside Docker)
+node_modules/
+**/node_modules/
+
+# Build artifacts
+dist/
+**/dist/
+*.tsbuildinfo
+
+# Dev/Replit-specific files
+.cache/
+.local/
+.replit
+.replitignore
+.git/
+.github/
+screenshots/
+exports/
+attached_assets/
+
+# Secrets (never copy into image)
+.env
+.env.*
+
+# Editor files
+.vscode/
+.idea/
+*.log
